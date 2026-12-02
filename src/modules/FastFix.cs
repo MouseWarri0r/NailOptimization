@@ -599,7 +599,7 @@ namespace FastFix
 		{
 			get
 			{
-				return "1.77";
+				return "1.86";
 			}
 		}
 
@@ -663,8 +663,10 @@ namespace FastFix
 			UnknownEquipCount.Install(Harmony, N.Config.BindFlag("FastFix.UnknownEquipCount", true, "A mod that tries to grant equipment no mod defines gets 'nothing to create' instead of an error that stops the save load (Sephirah data)."));
 			CensoredChildren.Install(N.Config.BindFlag("FastFix.CensoredChildren", true, "CENSORED Remake (kygi123): summoned children that died are removed 3 s later instead of at the end of the day, so the day no longer slows down with every summon."));
 			SpecialAttackStuck.Install(N.Config.BindFlag("FastFix.SpecialAttackStuck", true, "Special EGO weapons with their own Spine attack (kygi123 remakes and similar): an agent whose attack animation never plays no longer stands still for about 100 s and then walks in battle stance; the attack ends after 1 s."));
+			AgentAnimKeys.Install(N.Config.BindFlag("FastFix.AgentAnimDuplicate", true, "Two mods with an AgentAnimation folder of the same name and mod id (a mod and its copy or rework) no longer stop BaseMod from loading all agent animations: the first mod's folder is used and the other is logged. Before, every special EGO weapon kept the old animation and did not attack (Remake weapons, Gold Rush), and dead agents could stay standing. Loads 12Harmony, which then builds the patches of all mods (changes how other mods' patches are applied). Read at game start."));
 			VoidDream.Install(Harmony, N.Config.BindFlag("FastFix.VoidDream", true, "Void Dream: each sleeping employee is released by his own wake-up animation, or after 8 s when it never comes, instead of staying frozen and invincible until he dies at day end; the cry hits every unit in the hallway."));
 			ExpandOnce.Install(Harmony, N.Config.BindFlag("FastFix.ExpandOnce", true, "Cancel pressed after confirming a department expansion no longer lets the same expansion be confirmed a second time the same day."));
+			ExpandCgWatch.Install(Harmony, N.Config.BindFlag("FastFix.ExpandCgWatch", true, "Department expansion screen: when a Sephirah's portrait is not shown, the log says why (core suppression pending is the game's own rule) and which mods patch the portrait. Nothing is changed."));
 			SelectClick.Install(Harmony, N.Config.BindFlag("FastFix.SelectClick", true, "A click that moved the mouse a little still selects or gives the move order instead of being taken for a drag; a drag cut off by switching windows no longer blocks later clicks."));
 			if (N.Config.BindFlag("FastFix.AgentHoverJitter", true, "The agent name plate no longer flickers when the mouse is over an agent and the enlarged plate covers the pointer. Read at game start.").On)
 			{
@@ -677,6 +679,7 @@ namespace FastFix
 			IronMaidenExit.Install(Harmony, N.Config.BindFlag("FastFix.IronMaidenExit", true, "An agent who leaves We Can Change Anything alive is visible again and is no longer killed at the end of the day; the machine closes as after a death. Read at game start."));
 			CensoredVictimRelease.Install(Harmony, N.Config.BindFlag("FastFix.CensoredVictimRelease", true, "The employee chosen as CENSORED's sacrifice gets control back when CENSORED escapes before he arrives, instead of standing out of control until the day ends. Read at game start."));
 			CorpseSelectRing.Install(Harmony, N.Config.BindFlag("FastFix.CorpseSelectRing", true, "An agent who dies while selected no longer keeps the selection ring under the body."));
+			LetterboxUi.Install(Harmony, N.Config.BindFlag("FastFix.LetterboxUiScale", true, "Non-16:9 screens (16:10, 4:3, 21:9): the interface of screens the game letterboxes (title, preparation, work day, story, department expansion) is scaled to fit inside the black bars instead of cutting off panels at the edges. No change at 16:9."));
 			FastFixDriver.YaZiPending = true;
 			GameObject go = new GameObject("NailOptimization.FastFix");
 			UnityEngine.Object.DontDestroyOnLoad(go);
@@ -2718,6 +2721,37 @@ namespace FastFix
 		// Option keys of fixes skipped for lack of 12Harmony (only mods actually loaded); read by H12Hint on the title.
 		internal static readonly List<string> H12Skipped = new List<string>();
 
+		// Set by the AssemblyLoad hook when 12Harmony loads after the installs (another mod loads it on the title).
+		internal static bool Arrived12;
+		private static bool _watching;
+
+		internal static void Watch12()
+		{
+			if (_watching)
+			{
+				return;
+			}
+			_watching = true;
+			try
+			{
+				AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
+			}
+			catch (Exception e)
+			{
+				N.ULog.Warn(FastFixModule.Tag, "12Harmony load hook failed: " + e.Message);
+			}
+		}
+
+		// Only a flag here: patching inside an assembly load callback is not safe.
+		private static void OnAssemblyLoad(object sender, AssemblyLoadEventArgs e)
+		{
+			string n = e.LoadedAssembly.FullName;
+			if (n != null && n.StartsWith("12Harmony,", StringComparison.Ordinal))
+			{
+				Arrived12 = true;
+			}
+		}
+
 		internal static void NoH12(string key, string what)
 		{
 			N.ULog.Warn(FastFixModule.Tag, key + " not applied: " + what);
@@ -2798,6 +2832,27 @@ namespace FastFix
 			{
 				return false;
 			}
+			return Load12();
+		}
+
+		// For a fix whose own option already says it loads 12Harmony (FastFix.AgentAnimDuplicate): loads it without
+		// FastFix.Covariance/CovarianceHandlers. Runs at FastFix init.
+		internal static bool Force12()
+		{
+			if (_h12 || Loaded12())
+			{
+				_h12 = true;
+				return true;
+			}
+			if (_h12Missing)
+			{
+				return false;
+			}
+			return Load12();
+		}
+
+		private static bool Load12()
+		{
 			// Not every install has 12Harmony.dll next to 0Harmony.dll in Managed: without it these places stay unfixed, once logged.
 			string dir = System.IO.Path.GetDirectoryName(typeof(HarmonyInstance).Assembly.Location);
 			if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "12Harmony.dll")))
@@ -3976,13 +4031,23 @@ namespace FastFix
 	// (by reflection) lists them in the alert box; then FastFix.Hint12Harmony is saved false and it is never shown again.
 	internal static class H12Hint
 	{
+		private const float SettleSeconds = 5f;
 		private static N.Flag _flag;
 		private static bool _done;
 		private static int _n;
+		private static float _titleSince = -1f;
 
 		internal static void Tick()
 		{
-			if (_done || FastFixDriver.CovariancePending || FastFixDriver.ModNrePending)
+			if (FastFixDriver.CovariancePending || FastFixDriver.ModNrePending)
+			{
+				return;
+			}
+			if (Covariance.Arrived12 && ModNreFixes.RetryCount > 0)
+			{
+				ModNreFixes.Retry12();
+			}
+			if (_done)
 			{
 				return;
 			}
@@ -4005,6 +4070,22 @@ namespace FastFix
 				string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
 				if (scene == null || scene.IndexOf("Title", StringComparison.Ordinal) < 0)
 				{
+					return;
+				}
+				// Another mod may load 12Harmony when the title opens (seen at the title's first frame): the hint waits, then
+				// lists only what the retry could not install.
+				float now = Time.realtimeSinceStartup;
+				if (_titleSince < 0f)
+				{
+					_titleSince = now;
+				}
+				if (now - _titleSince < SettleSeconds || (Covariance.Arrived12 && ModNreFixes.RetryCount > 0))
+				{
+					return;
+				}
+				if (Covariance.H12Skipped.Count == 0)
+				{
+					_done = true;
 					return;
 				}
 				_done = true;
@@ -4296,6 +4377,58 @@ namespace FastFix
 
 		private delegate void Installer(Assembly asm);
 
+		private static readonly List<string> _retryKeys = new List<string>();
+		private static readonly List<Installer> _retryInstall = new List<Installer>();
+		private static readonly List<Assembly> _retryAsm = new List<Assembly>();
+
+		private static void RunInstall(string key, Installer install, Assembly found)
+		{
+			int skipped = Covariance.H12Skipped.Count;
+			try
+			{
+				install(found);
+			}
+			catch (Exception e)
+			{
+				N.ULog.Error(FastFixModule.Tag, key + " install failed: " + e);
+			}
+			// Skipped for lack of 12Harmony: installed again when another mod loads it later (title, first day).
+			if (Covariance.H12Skipped.Count > skipped)
+			{
+				_retryKeys.Add(key);
+				_retryInstall.Add(install);
+				_retryAsm.Add(found);
+				Covariance.Watch12();
+			}
+		}
+
+		internal static int RetryCount
+		{
+			get { return _retryKeys.Count; }
+		}
+
+		// Called by H12Hint.Tick on the main thread once 12Harmony has loaded: Handlers12 is true now, the installers patch.
+		internal static void Retry12()
+		{
+			int n = _retryKeys.Count;
+			for (int i = 0; i < n; i++)
+			{
+				Covariance.H12Skipped.Remove(_retryKeys[i]);
+				try
+				{
+					_retryInstall[i](_retryAsm[i]);
+				}
+				catch (Exception e)
+				{
+					N.ULog.Error(FastFixModule.Tag, _retryKeys[i] + " install after 12Harmony load failed: " + e);
+				}
+			}
+			_retryKeys.Clear();
+			_retryInstall.Clear();
+			_retryAsm.Clear();
+			N.ULog.Info(FastFixModule.Tag, "12Harmony loaded by another mod at frame " + Time.frameCount + ": " + n + " skipped fix(es) installed again, " + Covariance.H12Skipped.Count + " still skipped");
+		}
+
 		private static bool Mod(string name, string key, string desc, bool last, Installer install)
 		{
 			Assembly found = WhiteRabbitFix.FindAssembly(name);
@@ -4311,14 +4444,7 @@ namespace FastFix
 			{
 				return true;
 			}
-			try
-			{
-				install(found);
-			}
-			catch (Exception e)
-			{
-				N.ULog.Error(FastFixModule.Tag, key + " install failed: " + e);
-			}
+			RunInstall(key, install, found);
 			return true;
 		}
 
@@ -4367,6 +4493,8 @@ namespace FastFix
 		private static bool _trioDone;
 		private static bool _rabbitRangeDone;
 		private static bool _bleedEndDone;
+		private static bool _buddyDone;
+		private static bool _slotFilterDone;
 		private static bool _giftFixDone;
 		private static bool _shoesDirDone;
 		private static bool _walpDone;
@@ -4380,9 +4508,14 @@ namespace FastFix
 		private static bool _hmiHoverDone;
 		private static bool _fewSuppressDone;
 		private static bool _hslebSuppressDone;
+		private static bool _elysiaSuppressDone;
+		private static bool _fewPortraitDone;
+		private static bool _hslebPortraitDone;
+		private static bool _elysiaPortraitDone;
 		private static bool _fourFoolsSelectDone;
 		private static bool _incIdDone;
 		private static bool _sheepDone;
+		private static bool _bfDone;
 
 		private static bool InstallBatch(bool last)
 		{
@@ -4458,6 +4591,10 @@ namespace FastFix
 			{
 				_sheepDone = ModByType("Joker_MOD.Sheep", "FastFix.JokerSheepDamage", "Penitent Clown (Joker): its sheep no longer throw when they attack outside a room or when a target dies during the attack; the same targets take the same damage and panic buf. Read at game start.", last, InstallSheep);
 			}
+			if (!_bfDone)
+			{
+				_bfDone = ModByType("Black_Forest.Harmony_Patch", "FastFix.BlackForestFix", "Black Forest Plan E.G.O.: each shot of its weapons no longer leaves its picture in memory (RAM grew until the game froze, fastest at 2x); its flames no longer throw when their target, hallway or wielder is gone; its burn no longer throws on targets marked by its Small Bird weapon (the burn damage now lands); the Small Bird set shield is refreshed instead of broken and made again for every worker on every hit (no flood of shield sounds and effects; same shield value and time); its fire weapon reads and decodes each picture once instead of on every shot; its flames no longer take part in physics (same gameplay, fewer physics steps). Read at game start.", last, InstallBlackForest);
+			}
 			if (!_incIdDone)
 			{
 				_incIdDone = ModByType("Incubator.Incubator", "FastFix.IncubatorModId", "Incubator: the mod looks up its abnormalities and EGO under the id BaseMod gave its folder (empty when the game language has no info.xml of the mod), so the Walpurgis Night lasers, witches made by the Incubator and its EGO checks are found again. Saves are not changed. Read at game start.", last, InstallIncModId);
@@ -4502,6 +4639,22 @@ namespace FastFix
 			{
 				_hslebSuppressDone = ModByType("HSLEB_RiskLevel.Harmony_Patch", "FastFix.HslebSuppressChild", "Souls Pawn Shop (HSLEB RiskLevel): clicking an escaped child creature (without its own observation data) no longer throws in the mod's risk level label of the suppress window; the window keeps the game's label. Read at game start.", last, InstallHslebSuppress);
 			}
+			if (!_elysiaSuppressDone)
+			{
+				_elysiaSuppressDone = ModByType("Elysia_RiskLevel.Harmony_Patch", "FastFix.ElysiaSuppressChild", "Elysia (Elysia RiskLevel): clicking an escaped child creature (without its own observation data) no longer throws in the mod's risk level label of the suppress window; the window keeps the game's label. Read at game start.", last, InstallElysiaSuppress);
+			}
+			if (!_fewPortraitDone)
+			{
+				_fewPortraitDone = ModByType("FEW_RiskLevel.Harmony_Patch", "FastFix.RiskPortraitParts", RiskPortraitPartsDesc, last, InstallFewPortrait);
+			}
+			if (!_hslebPortraitDone)
+			{
+				_hslebPortraitDone = ModByType("HSLEB_RiskLevel.Harmony_Patch", "FastFix.RiskPortraitParts", RiskPortraitPartsDesc, last, InstallHslebPortrait);
+			}
+			if (!_elysiaPortraitDone)
+			{
+				_elysiaPortraitDone = ModByType("Elysia_RiskLevel.Harmony_Patch", "FastFix.RiskPortraitParts", RiskPortraitPartsDesc, last, InstallElysiaPortrait);
+			}
 			if (!_fourFoolsSelectDone)
 			{
 				_fourFoolsSelectDone = ModByType("FourFools.HP_CSUnit", "FastFix.FourFoolsSelect", "Four Fools: the abnormality choice screen no longer throws when a choice door starts before its abnormality is set. Read at game start.", last, InstallFourFoolsSelect);
@@ -4522,8 +4675,16 @@ namespace FastFix
 			{
 				_bleedEndDone = ModByType("Bleedbuf", "FastFix.BleedIconEnd", "Blood Shoes: the end of a bleed no longer throws in its icon update and writes an error file to the desktop. Read at game start.", last, InstallBleedEnd);
 			}
-			return _shoesDone && _queenDone && _raspDone && _pondDone && _turbDone && _heavenDone && _scytheDone && _wrResetDone && _brClearDone && _efDone && _introDone && _bxDone && _tmDone && _roseDone
-				&& _nothingDone && _trioDone && _rabbitRangeDone && _bleedEndDone && _giftFixDone && _shoesDirDone && _walpDone && _incIdDone && _sheepDone && _poolDone && _upDone && _lingDone && _incCheckDone && _majoTargetDone && _ladySpecialDone && _tiamatLayerDone && _hmiHoverDone && _fewSuppressDone && _hslebSuppressDone && _fourFoolsSelectDone;
+			if (!_buddyDone)
+			{
+				_buddyDone = ModByType("DrowndSister_MOD.ReddenedBuddy", "FastFix.ReddenedBuddyTarget", "Reddened Buddy (Wonderlab): when escaped it no longer stands still while another abnormality or a unit it cannot attack shares its hallway (it chose that unit, dropped it at once and chose it again); it attacks agents there or roams. Read at game start.", last, InstallBuddyTarget);
+			}
+			if (!_slotFilterDone)
+			{
+				_slotFilterDone = InstallSlotFilter(last);
+			}
+			return _buddyDone && _slotFilterDone && _shoesDone && _queenDone && _raspDone && _pondDone && _turbDone && _heavenDone && _scytheDone && _wrResetDone && _brClearDone && _efDone && _introDone && _bxDone && _tmDone && _roseDone
+				&& _nothingDone && _trioDone && _rabbitRangeDone && _bleedEndDone && _giftFixDone && _shoesDirDone && _walpDone && _incIdDone && _sheepDone && _poolDone && _upDone && _lingDone && _incCheckDone && _majoTargetDone && _ladySpecialDone && _tiamatLayerDone && _hmiHoverDone && _fewSuppressDone && _hslebSuppressDone && _elysiaSuppressDone && _fewPortraitDone && _hslebPortraitDone && _elysiaPortraitDone &&_fourFoolsSelectDone && _bfDone;
 		}
 
 		private static readonly HashSet<string> _batchErr = new HashSet<string>();
@@ -4565,14 +4726,7 @@ namespace FastFix
 			{
 				return true;
 			}
-			try
-			{
-				install(found);
-			}
-			catch (Exception e)
-			{
-				N.ULog.Error(FastFixModule.Tag, key + " install failed: " + e);
-			}
+			RunInstall(key, install, found);
 			return true;
 		}
 
@@ -6392,6 +6546,427 @@ namespace FastFix
 			return true;
 		}
 
+		// ----- 0.9.9 (2026-11-29): Black Forest Plan E.G.O. (Black_Forest) -----
+		// Every shot of its weapons builds a new Texture2D from a png and a Sprite (SmallBird1Weapon.OnGiveDamage, FireBird1Weapon
+		// Fire/FireBird/Fire_Bullet); the projectile's Destroy removes only its GameObject, so each shot leaks 0.7-1.4 MB (RAM to a
+		// freeze at 2x). The creators have foreach (GL-53) and Destroy is a one-call body, so the projectiles' FixedUpdate (a Unity
+		// message) is patched: on its first call the shot's sprite is replaced by one shared sprite per projectile type and freed.
+		// fire.FixedUpdate also drops a flame whose target, hallway or wielder is gone (it threw every tick).
+		// evil.OnTakeDamage read the attacker of attacker-less damage (its own burn DoT): such damage gets the default multiplier.
+		// SmallBird1Weapon.Fire adds a 5 s BARRIER_ALL BarrierBuf to every worker on each hit; AddUnitBuf removed the old one (break
+		// particles and sound) and made a new barrier object per worker per hit. A live barrier of that kind is refreshed in place.
+		private delegate object BfGetFn(MonoBehaviour p);
+		private delegate void BfBarrierSetFn(BarrierBuf old, BarrierBuf from);
+		private static BfGetFn _bfFireTarget;
+		private static BfGetFn _bfFireScript;
+		private static FieldInfo _bfFires;
+		private static Type _bfFireType;
+		private static FieldInfo _bfBarrierEffect;
+		private static BfBarrierSetFn _bfBarrierCopy;
+		private static int _bfRefreshed;
+		private static readonly HashSet<int> _bfSeen = new HashSet<int>();
+		private static readonly Dictionary<Type, Sprite> _bfShared = new Dictionary<Type, Sprite>();
+
+		private static void InstallBlackForest(Assembly asm)
+		{
+			const string key = "FastFix.BlackForestFix";
+			string[] shots = new string[] { "Black_Forest.SmallProject", "Black_Forest.FireProject", "Black_Forest.FireBullet" };
+			MethodInfo fire = Find(asm, "Black_Forest.fire", "FixedUpdate", Type.EmptyTypes);
+			MethodInfo evil = Find(asm, "Black_Forest.SmallBird1Weapon+evil", "OnTakeDamage", new Type[] { typeof(UnitModel), typeof(DamageInfo) });
+			Type fireType = asm.GetType("Black_Forest.fire");
+			_bfFireType = fireType;
+			Type weapon = asm.GetType("Black_Forest.FireBird1Weapon");
+			FieldInfo target = object.ReferenceEquals(fireType, null) ? null : fireType.GetField("target", All);
+			PropertyInfo script = object.ReferenceEquals(fireType, null) ? null : fireType.GetProperty("script", All);
+			_bfFires = object.ReferenceEquals(weapon, null) ? null : weapon.GetField("fires", All);
+			for (int i = 0; i < shots.Length; i++)
+			{
+				MethodInfo m = Find(asm, shots[i], "FixedUpdate", Type.EmptyTypes);
+				if (object.ReferenceEquals(m, null) || !typeof(MonoBehaviour).IsAssignableFrom(m.DeclaringType))
+				{
+					Missing(key, shots[i] + ".FixedUpdate");
+					continue;
+				}
+				FastFixModule.Harmony.Patch(m, new HarmonyMethod(Own("BlackForestShotPrefix")), null);
+				Patched(key, m);
+			}
+			if (object.ReferenceEquals(fire, null) || object.ReferenceEquals(target, null) || !typeof(UnitModel).IsAssignableFrom(target.FieldType)
+				|| object.ReferenceEquals(script, null) || object.ReferenceEquals(script.GetGetMethod(true), null) || !typeof(EquipmentScriptBase).IsAssignableFrom(script.PropertyType)
+				|| object.ReferenceEquals(_bfFires, null) || !typeof(System.Collections.IList).IsAssignableFrom(_bfFires.FieldType))
+			{
+				Missing(key, "Black_Forest.fire.FixedUpdate / target / script / FireBird1Weapon.fires (flame physics stays on)");
+			}
+			else
+			{
+				// fire.FixedUpdate runs per flame per tick: field and property reads through emitted delegates, no reflection per call.
+				_bfFireTarget = BfGetter("FastFix_BfFireTarget", fireType, target, null);
+				_bfFireScript = BfGetter("FastFix_BfFireScript", fireType, null, script.GetGetMethod(true));
+				FastFixModule.Harmony.Patch(fire, new HarmonyMethod(Own("BlackForestFirePrefix")), null);
+				Patched(key, fire);
+			}
+			if (object.ReferenceEquals(evil, null) || !object.ReferenceEquals(evil.ReturnType, typeof(float)))
+			{
+				Missing(key, "Black_Forest.SmallBird1Weapon+evil.OnTakeDamage(UnitModel, DamageInfo)");
+			}
+			else
+			{
+				FastFixModule.Harmony.Patch(evil, new HarmonyMethod(Own("BlackForestEvilPrefix")), null);
+				Patched(key, evil);
+			}
+			InstallBlackForestBarrier(key);
+			InstallBlackForestDecode(asm, key);
+		}
+
+		// D5: FireBird1Weapon reads and decodes its png on every shot; the first shot per png caches its sprite, later shots reuse it.
+		private delegate bool BfLoadFn(Texture2D t, byte[] b);
+		private static BfLoadFn _bfLoadImage;
+		private static bool _bfPhysOffLogged;
+		private static int _bfDecodeHits;
+		private static string _bfPendingPath;
+		private static readonly byte[] _bfNoBytes = new byte[0];
+		private static readonly Dictionary<string, Sprite> _bfSprites = new Dictionary<string, Sprite>();
+
+		private static void InstallBlackForestDecode(Assembly asm, string key)
+		{
+			string[] names = new string[] { "Fire", "FireBird", "Fire_Bullet" };
+			Type[][] args = new Type[][] { new Type[] { typeof(UnitModel) }, new Type[] { typeof(UnitModel) }, new Type[] { typeof(DamageInfo) } };
+			for (int i = 0; i < names.Length; i++)
+			{
+				MethodInfo m = Find(asm, "Black_Forest.FireBird1Weapon", names[i], args[i]);
+				if (object.ReferenceEquals(m, null))
+				{
+					Missing(key, "Black_Forest.FireBird1Weapon." + names[i]);
+					continue;
+				}
+				_bfDecodeHits = 0;
+				FastFixModule.Harmony.Patch(m, null, null, new HarmonyMethod(Own("BlackForestDecodeTranspiler")));
+				if (_bfDecodeHits != 3)
+				{
+					string why = _bfDecodeHits < 0 ? "calls out of order" : "found " + _bfDecodeHits;
+					N.ULog.Error(FastFixModule.Tag, key + ": expected ReadAllBytes, LoadImage, Sprite.Create once each in FireBird1Weapon." + names[i] + ", " + why + " (left as it was)");
+					continue;
+				}
+				Patched(key, m);
+			}
+		}
+
+		public static IEnumerable<CodeInstruction> BlackForestDecodeTranspiler(IEnumerable<CodeInstruction> instructions)
+		{
+			List<CodeInstruction> list = new List<CodeInstruction>(instructions);
+			int read = -1, load = -1, create = -1, count = 0;
+			MethodInfo loadOp = null;
+			for (int i = 0; i < list.Count; i++)
+			{
+				if (list[i].opcode != OpCodes.Call && list[i].opcode != OpCodes.Callvirt)
+				{
+					continue;
+				}
+				MethodInfo c = list[i].operand as MethodInfo;
+				if (object.ReferenceEquals(c, null))
+				{
+					continue;
+				}
+				ParameterInfo[] ps = c.GetParameters();
+				if (c.Name == "ReadAllBytes" && object.ReferenceEquals(c.DeclaringType, typeof(System.IO.File)) && ps.Length == 1 && object.ReferenceEquals(ps[0].ParameterType, typeof(string)))
+				{
+					read = i;
+					count++;
+				}
+				else if (c.Name == "LoadImage" && c.IsStatic && object.ReferenceEquals(c.ReturnType, typeof(bool)) && ps.Length == 2
+					&& object.ReferenceEquals(ps[0].ParameterType, typeof(Texture2D)) && object.ReferenceEquals(ps[1].ParameterType, typeof(byte[])))
+				{
+					load = i;
+					loadOp = c;
+					count++;
+				}
+				else if (c.Name == "Create" && object.ReferenceEquals(c.DeclaringType, typeof(Sprite)) && ps.Length == 3
+					&& object.ReferenceEquals(ps[0].ParameterType, typeof(Texture2D)) && object.ReferenceEquals(ps[1].ParameterType, typeof(Rect)) && object.ReferenceEquals(ps[2].ParameterType, typeof(Vector2)))
+				{
+					create = i;
+					count++;
+				}
+			}
+			if (count != 3 || read < 0 || load < 0 || create < 0 || !(read < load && load < create))
+			{
+				_bfDecodeHits = count == 3 ? -1 : count;
+				return list;
+			}
+			_bfLoadImage = (BfLoadFn)Delegate.CreateDelegate(typeof(BfLoadFn), loadOp);
+			_bfDecodeHits = 3;
+			list[read].opcode = OpCodes.Call;
+			list[read].operand = Own("BlackForestBytes");
+			list[load].opcode = OpCodes.Call;
+			list[load].operand = Own("BlackForestLoad");
+			list[create].opcode = OpCodes.Call;
+			list[create].operand = Own("BlackForestCreate");
+			return list;
+		}
+
+		public static byte[] BlackForestBytes(string path)
+		{
+			_bfPendingPath = path;
+			Sprite s;
+			if (path != null && _bfSprites.TryGetValue(path, out s))
+			{
+				if (s != null)
+				{
+					return _bfNoBytes;
+				}
+				_bfSprites.Remove(path);
+			}
+			return System.IO.File.ReadAllBytes(path);
+		}
+
+		public static bool BlackForestLoad(Texture2D tex, byte[] data)
+		{
+			if (object.ReferenceEquals(data, _bfNoBytes))
+			{
+				return true;
+			}
+			return _bfLoadImage(tex, data);
+		}
+
+		public static Sprite BlackForestCreate(Texture2D tex, Rect rect, Vector2 pivot)
+		{
+			string path = _bfPendingPath;
+			_bfPendingPath = null;
+			Sprite s;
+			if (path != null && _bfSprites.TryGetValue(path, out s) && s != null)
+			{
+				if (tex != null && !object.ReferenceEquals(tex, s.texture))
+				{
+					UnityEngine.Object.Destroy(tex);
+				}
+				return s;
+			}
+			s = Sprite.Create(tex, rect, pivot);
+			if (path != null && s != null)
+			{
+				_bfSprites[path] = s;
+				N.ULog.Info(FastFixModule.Tag, "FastFix.BlackForestFix: cached sprite " + System.IO.Path.GetFileName(path) + " " + rect + "; later shots skip read and decode");
+			}
+			return s;
+		}
+
+		private static BfGetFn BfGetter(string name, Type owner, FieldInfo f, MethodInfo getter)
+		{
+			DynamicMethod get = new DynamicMethod(name, typeof(object), new Type[] { typeof(MonoBehaviour) }, owner, true);
+			ILGenerator il = get.GetILGenerator();
+			il.Emit(OpCodes.Ldarg_0);
+			il.Emit(OpCodes.Castclass, owner);
+			if (object.ReferenceEquals(f, null))
+			{
+				il.Emit(OpCodes.Callvirt, getter);
+			}
+			else
+			{
+				il.Emit(OpCodes.Ldfld, f);
+			}
+			il.Emit(OpCodes.Ret);
+			return (BfGetFn)get.CreateDelegate(typeof(BfGetFn));
+		}
+
+		private static void InstallBlackForestBarrier(string key)
+		{
+			FieldInfo max = typeof(BarrierBuf).GetField("_barrierValueMax", All);
+			FieldInfo value = typeof(BarrierBuf).GetField("_barrierValue", All);
+			_bfBarrierEffect = typeof(BarrierBuf).GetField("barrierEffect", All);
+			MethodInfo add = typeof(UnitModel).GetMethod("AddUnitBuf", All, null, new Type[] { typeof(UnitBuf) }, null);
+			if (object.ReferenceEquals(max, null) || !object.ReferenceEquals(max.FieldType, typeof(float)) || object.ReferenceEquals(value, null) || !object.ReferenceEquals(value.FieldType, typeof(float))
+				|| object.ReferenceEquals(_bfBarrierEffect, null) || !object.ReferenceEquals(_bfBarrierEffect.FieldType, typeof(BarrierEffect)) || object.ReferenceEquals(add, null))
+			{
+				Missing(key, "BarrierBuf._barrierValueMax / _barrierValue / barrierEffect / UnitModel.AddUnitBuf");
+				return;
+			}
+			// old.max = from.max; old.value = from.value
+			DynamicMethod copy = new DynamicMethod("FastFix_BfBarrierCopy", typeof(void), new Type[] { typeof(BarrierBuf), typeof(BarrierBuf) }, typeof(BarrierBuf), true);
+			ILGenerator il = copy.GetILGenerator();
+			il.Emit(OpCodes.Ldarg_0);
+			il.Emit(OpCodes.Ldarg_1);
+			il.Emit(OpCodes.Ldfld, max);
+			il.Emit(OpCodes.Stfld, max);
+			il.Emit(OpCodes.Ldarg_0);
+			il.Emit(OpCodes.Ldarg_1);
+			il.Emit(OpCodes.Ldfld, value);
+			il.Emit(OpCodes.Stfld, value);
+			il.Emit(OpCodes.Ret);
+			_bfBarrierCopy = (BfBarrierSetFn)copy.CreateDelegate(typeof(BfBarrierSetFn));
+			FastFixModule.Harmony.Patch(add, new HarmonyMethod(Own("BlackForestBarrierPrefix")), null);
+			Patched(key, add);
+		}
+
+		// The first FixedUpdate of a shot: its own sprite gives way to the shared one of its type and is freed with its texture.
+		private static void BlackForestSprite(MonoBehaviour p)
+		{
+			int id = p.GetInstanceID();
+			if (_bfSeen.Contains(id))
+			{
+				return;
+			}
+			if (_bfSeen.Count > 4096)
+			{
+				// shots live seconds; a cleared id is only checked once more
+				_bfSeen.Clear();
+			}
+			_bfSeen.Add(id);
+			if (object.ReferenceEquals(p.GetType(), _bfFireType))
+			{
+				// D7: a flame has no trigger handler of its own; its body and trigger only cost physics steps.
+				Rigidbody2D body = p.GetComponent<Rigidbody2D>();
+				if (body != null)
+				{
+					body.simulated = false;
+					if (!_bfPhysOffLogged)
+					{
+						_bfPhysOffLogged = true;
+						N.ULog.Info(FastFixModule.Tag, "FastFix.BlackForestFix: flame physics off (Rigidbody2D.simulated = false)");
+					}
+				}
+			}
+			SpriteRenderer sr = p.GetComponent<SpriteRenderer>();
+			if (sr == null)
+			{
+				return;
+			}
+			Sprite own = sr.sprite;
+			if (own == null)
+			{
+				return;
+			}
+			Type t = p.GetType();
+			Sprite shared;
+			if (!_bfShared.TryGetValue(t, out shared) || shared == null)
+			{
+				_bfShared[t] = own;
+				N.ULog.Info(FastFixModule.Tag, "FastFix.BlackForestFix: shared sprite " + t.Name + " " + own.rect + "; later shots free their own texture");
+				return;
+			}
+			if (object.ReferenceEquals(own, shared))
+			{
+				return;
+			}
+			if (_bfSprites.ContainsValue(own))
+			{
+				// a sprite cached by D5 is shared too
+				return;
+			}
+			Texture2D tex = own.texture;
+			sr.sprite = shared;
+			UnityEngine.Object.Destroy(own);
+			if (tex != null && !object.ReferenceEquals(tex, shared.texture))
+			{
+				UnityEngine.Object.Destroy(tex);
+			}
+		}
+
+		public static void BlackForestShotPrefix(MonoBehaviour __instance)
+		{
+			try
+			{
+				BlackForestSprite(__instance);
+			}
+			catch (Exception e)
+			{
+				Batch2Err("BlackForestShotPrefix", e);
+			}
+		}
+
+		public static bool BlackForestFirePrefix(MonoBehaviour __instance)
+		{
+			try
+			{
+				BlackForestSprite(__instance);
+				UnitModel target = _bfFireTarget(__instance) as UnitModel;
+				EquipmentScriptBase script = _bfFireScript(__instance) as EquipmentScriptBase;
+				bool gone = target == null || script == null || script.model == null || !(script.model.owner is WorkerModel);
+				if (!gone)
+				{
+					MovableObjectNode node = target.GetMovableNode();
+					if (node == null)
+					{
+						gone = true;
+					}
+					else if (node.currentPassage == null && target.hp > 0f)
+					{
+						// a live unit on an edge between two passages (door, elevator): the original throws there; this tick is
+						// skipped and the flame goes on once the unit is in a passage again
+						return false;
+					}
+				}
+				if (!gone)
+				{
+					return true;
+				}
+				// the flame's own Destroy: the object and its entry in the weapon's list
+				System.Collections.IList fires = script == null ? null : _bfFires.GetValue(script) as System.Collections.IList;
+				if (fires != null)
+				{
+					fires.Remove(__instance);
+				}
+				UnityEngine.Object.Destroy(__instance.gameObject);
+				return false;
+			}
+			catch (Exception e)
+			{
+				Batch2Err("BlackForestFirePrefix", e);
+			}
+			return true;
+		}
+
+		public static bool BlackForestEvilPrefix(UnitModel attacker, ref float __result)
+		{
+			if (attacker == null)
+			{
+				// UnitBuf.OnTakeDamage
+				__result = 1f;
+				return false;
+			}
+			return true;
+		}
+
+		public static bool BlackForestBarrierPrefix(UnitModel __instance, UnitBuf buf, ref UnitBuf __result)
+		{
+			BarrierBuf fresh = buf as BarrierBuf;
+			// vanilla ONLY_ONE only: a stacking mod (BarrierStack sets UNLIMIT) keeps its own handling
+			if (fresh == null || !object.ReferenceEquals(fresh.GetType(), typeof(BarrierBuf)) || fresh.type != UnitBufType.BARRIER_ALL || fresh.remainTime != 5f
+				|| fresh.duplicateType != BufDuplicateType.ONLY_ONE)
+			{
+				return true;
+			}
+			try
+			{
+				BarrierBuf old = __instance.GetUnitBufByType(UnitBufType.BARRIER_ALL) as BarrierBuf;
+				if (old == null || !object.ReferenceEquals(old.GetType(), typeof(BarrierBuf)) || old.remainTime <= 0f || old.duplicateType != BufDuplicateType.ONLY_ONE)
+				{
+					return true;
+				}
+				BarrierEffect effect = _bfBarrierEffect.GetValue(old) as BarrierEffect;
+				if (effect == null)
+				{
+					return true;
+				}
+				// same value and time as the new barrier; the effect object stays (no break particles, sound or new object)
+				_bfBarrierCopy(old, fresh);
+				old.remainTime = fresh.remainTime;
+				if (effect.barrierRenderer != null)
+				{
+					effect.barrierRenderer.sprite = effect.barrier_normal;
+				}
+				effect.SetRemainRate(1f);
+				__result = old;
+				if (++_bfRefreshed == 1)
+				{
+					N.ULog.Info(FastFixModule.Tag, "FastFix.BlackForestFix: first shield refresh in place (" + __instance.GetUnitName() + ")");
+				}
+				return false;
+			}
+			catch (Exception e)
+			{
+				Batch2Err("BlackForestBarrierPrefix", e);
+			}
+			return true;
+		}
+
 		// ----- 1.50 (2026-11-18): AttackEnd with no damage event, quiet GetPassageRect, "invalid node state" trace -----
 		// AnimatorEventHandler.AttackEnd reads _giveDamageEvent.Target with no null check (Damage() has one): an animator whose
 		// attack has no damage event set throws on the animation event (run mass-breach-3, x1) and the end event is lost. With
@@ -6684,6 +7259,116 @@ namespace FastFix
 			catch (Exception e)
 			{
 				N.ULog.Error(FastFixModule.Tag, key + " install failed: " + e);
+			}
+		}
+
+		// Vanilla AgentSlot.SetFilter wraps its body in try/catch; once other mods patch it, the 0Harmony wrapper drops the
+		// catch (GL-53) and the one throw the catch hid reaches the log: OnEnable of a slot with no agent yet, management
+		// window with a work selected, reads CurrentAgent.StatLevel. The Prefix skips the body in exactly that case, where
+		// vanilla left it at that line too. Installed only when another mod already patched SetFilter (else the catch works).
+		private static bool InstallSlotFilter(bool last)
+		{
+			const string key = "FastFix.AgentSlotFilterNull";
+			try
+			{
+				MethodInfo m = typeof(CommandWindow.AgentSlot).GetMethod("SetFilter", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly, null, new Type[] { typeof(CommandWindow.AgentState) }, null);
+				if (object.ReferenceEquals(m, null))
+				{
+					Missing(key, "CommandWindow.AgentSlot.SetFilter(AgentState)");
+					return true;
+				}
+				Patches p = PatchProcessor.IsPatched(m);
+				if (p == null || p.Prefixes.Count + p.Postfixes.Count + p.Transpilers.Count == 0)
+				{
+					if (last)
+					{
+						N.ULog.Info(FastFixModule.Tag, key + " not needed: SetFilter not patched by other mods (its catch works)");
+					}
+					return last;
+				}
+				if (!N.Config.BindFlag(key, true, "Work window: switching departments no longer logs an error from an agent slot that is shown before its agent is set (a vanilla error the game hid; other mods' patches on the slot make it visible). Same display. Read at game start.").On)
+				{
+					return true;
+				}
+				FastFixModule.Harmony.Patch(m, new HarmonyMethod(Own("SlotFilterPrefix")), null);
+				Patched(key, m);
+			}
+			catch (Exception e)
+			{
+				N.ULog.Error(FastFixModule.Tag, key + " install failed: " + e);
+			}
+			return true;
+		}
+
+		public static bool SlotFilterPrefix(CommandWindow.AgentSlot __instance)
+		{
+			try
+			{
+				CommandWindow.CommandWindow w = CommandWindow.CommandWindow.CurrentWindow;
+				if (!w || __instance.CurrentAgent != null || w.CurrentWindowType != CommandType.Management || w.CurrentSkill == null)
+				{
+					return true;
+				}
+				CommandWindow.AgentState s = __instance.State;
+				return s == CommandWindow.AgentState.DEAD || s == CommandWindow.AgentState.PANIC || s == CommandWindow.AgentState.UNCONTROLLABLE || s == CommandWindow.AgentState.MOVING;
+			}
+			catch (Exception)
+			{
+				return true;
+			}
+		}
+
+		// ReddenedBuddy.UniqueEscape takes the first unit of GetNearEnemy (every live worker and every creature but
+		// BlueSmockedShepherd in its hallway) and starts ReddenedBuddyMoveAndAttackCommand, whose Execute finishes at once when
+		// that unit is not attack-targetable or not hostile; the next tick picks it again, and MakeMovement runs only with no
+		// such unit: an escaped abnormality sharing the hallway freezes it. The Prefix returns the same list without the units
+		// the command would drop. GetNearEnemy has a foreach (GL-53): the Prefix replaces it, the original body never runs.
+		private static void InstallBuddyTarget(Assembly asm)
+		{
+			const string key = "FastFix.ReddenedBuddyTarget";
+			Type t = asm.GetType("DrowndSister_MOD.ReddenedBuddy");
+			MethodInfo m = object.ReferenceEquals(t, null) ? null : t.GetMethod("GetNearEnemy", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+			if (object.ReferenceEquals(m, null) || !object.ReferenceEquals(m.ReturnType, typeof(List<UnitModel>)) || !typeof(CreatureBase).IsAssignableFrom(t))
+			{
+				Missing(key, "DrowndSister_MOD.ReddenedBuddy.GetNearEnemy() : List<UnitModel>");
+				return;
+			}
+			FastFixModule.Harmony.Patch(m, new HarmonyMethod(Own("BuddyNearPrefix")), null);
+			Patched(key, m);
+		}
+
+		public static bool BuddyNearPrefix(CreatureBase __instance, ref List<UnitModel> __result)
+		{
+			try
+			{
+				CreatureModel self = __instance.model;
+				List<UnitModel> list = new List<UnitModel>();
+				PassageObjectModel passage = self.GetMovableNode().GetPassage();
+				if (passage != null)
+				{
+					ReadOnlyCollection<MovableObjectNode> nodes = passage.GetEnteredTargets();
+					for (int i = 0; i < nodes.Count; i++)
+					{
+						UnitModel unit = nodes[i].GetUnit();
+						if (unit == null || unit == self)
+						{
+							continue;
+						}
+						WorkerModel worker = unit as WorkerModel;
+						CreatureModel creature = unit as CreatureModel;
+						bool candidate = (worker != null && !worker.IsDead()) || (creature != null && (creature.script == null || creature.script.GetType().Name != "BlueSmockedShepherd"));
+						if (candidate && unit.IsAttackTargetable() && self.IsHostile(unit))
+						{
+							list.Add(unit);
+						}
+					}
+				}
+				__result = list;
+				return false;
+			}
+			catch (Exception)
+			{
+				return true;
 			}
 		}
 
@@ -7824,6 +8509,121 @@ namespace FastFix
 			RiskSuppressPatch(asm, "FastFix.HslebSuppressChild", "HSLEB_RiskLevel.Harmony_Patch");
 		}
 
+		// Elysia RiskLevel has the same postfix as FEW RiskLevel; 9 NRE on clicks in the day 46 run (2026-11-29).
+		private static void InstallElysiaSuppress(Assembly asm)
+		{
+			RiskSuppressPatch(asm, "FastFix.ElysiaSuppressChild", "Elysia_RiskLevel.Harmony_Patch");
+		}
+
+		// FEW/HSLEB/Elysia RiskLevel postfix SefiraPanel_CreaturePortrait_UpdateCheck reads creature.metaInfo, observeInfo,
+		// riskColor and riskLevel without checks (FEW NRE in the day 46 run, 2026-11-29). RiskPortraitFix covers empty slots only.
+		// A Transpiler puts the null checks at the body start (the parameter is named __instance, which Harmony 1.0.9.1 cannot
+		// bind for a static method). Its only handler is the finally of foreach over List<MaskableGraphic>: under 0Harmony the
+		// copy loses it, harmless (List<T>.Enumerator.Dispose does nothing, GL-53).
+		private const string RiskPortraitPartsDesc = "FEW, HSLEB (Souls Pawn Shop), Elysia RiskLevel: a department panel portrait whose abnormality or risk label parts are missing no longer throws in the mod's risk label update; the portrait keeps the game's label. Read at game start.";
+		private static FieldInfo _rpCreature;
+		private static FieldInfo _rpRiskColor;
+		private static FieldInfo _rpRiskLevel;
+		private static FieldInfo _rpMeta;
+		private static FieldInfo _rpObserve;
+
+		private static void InstallFewPortrait(Assembly asm)
+		{
+			RiskPortraitPatch(asm, "FEW_RiskLevel.Harmony_Patch");
+		}
+
+		private static void InstallHslebPortrait(Assembly asm)
+		{
+			RiskPortraitPatch(asm, "HSLEB_RiskLevel.Harmony_Patch");
+		}
+
+		private static void InstallElysiaPortrait(Assembly asm)
+		{
+			RiskPortraitPatch(asm, "Elysia_RiskLevel.Harmony_Patch");
+		}
+
+		private static void RiskPortraitPatch(Assembly asm, string typeName)
+		{
+			const string key = "FastFix.RiskPortraitParts";
+			Type t = asm.GetType(typeName);
+			MethodInfo m = object.ReferenceEquals(t, null) ? null : t.GetMethod("SefiraPanel_CreaturePortrait_UpdateCheck", BindingFlags.Public | BindingFlags.Static);
+			Type portrait = typeof(SefiraPanel.CreaturePortrait);
+			_rpCreature = portrait.GetField("creature", All);
+			_rpRiskColor = portrait.GetField("riskColor", All);
+			_rpRiskLevel = portrait.GetField("riskLevel", All);
+			_rpMeta = typeof(CreatureModel).GetField("metaInfo", All);
+			_rpObserve = typeof(CreatureModel).GetField("observeInfo", All);
+			if (object.ReferenceEquals(m, null) || object.ReferenceEquals(_rpCreature, null) || object.ReferenceEquals(_rpRiskColor, null)
+				|| object.ReferenceEquals(_rpRiskLevel, null) || object.ReferenceEquals(_rpMeta, null) || object.ReferenceEquals(_rpObserve, null))
+			{
+				Missing(key, typeName + ".SefiraPanel_CreaturePortrait_UpdateCheck / CreaturePortrait fields");
+				return;
+			}
+			ParameterInfo[] ps = m.GetParameters();
+			if (ps.Length != 1 || !object.ReferenceEquals(ps[0].ParameterType, portrait))
+			{
+				Missing(key, typeName + ".SefiraPanel_CreaturePortrait_UpdateCheck(CreaturePortrait)");
+				return;
+			}
+			MethodBody b = m.GetMethodBody();
+			if (b == null)
+			{
+				Missing(key, "SefiraPanel_CreaturePortrait_UpdateCheck body");
+				return;
+			}
+			IList<ExceptionHandlingClause> hs = b.ExceptionHandlingClauses;
+			for (int i = 0; i < hs.Count; i++)
+			{
+				if (hs[i].Flags != ExceptionHandlingClauseOptions.Finally)
+				{
+					Missing(key, "SefiraPanel_CreaturePortrait_UpdateCheck with only finally handlers");
+					return;
+				}
+			}
+			FastFixModule.Harmony.Patch(m, null, null, new HarmonyMethod(Own("RiskPortraitTranspiler")));
+			Patched(key, m);
+		}
+
+		// Prepends: if (p == null || p.creature == null || p.creature.metaInfo == null || p.creature.observeInfo == null
+		// || p.riskColor == null || p.riskLevel == null) return; the original body follows unchanged.
+		public static IEnumerable<CodeInstruction> RiskPortraitTranspiler(IEnumerable<CodeInstruction> instructions, ILGenerator il)
+		{
+			List<CodeInstruction> list = new List<CodeInstruction>(instructions);
+			if (list.Count == 0)
+			{
+				return list;
+			}
+			Label start = il.DefineLabel();
+			Label skip = il.DefineLabel();
+			list[0].labels.Add(start);
+			CodeInstruction ret = new CodeInstruction(OpCodes.Ret, null);
+			ret.labels.Add(skip);
+			list.InsertRange(0, new CodeInstruction[]
+			{
+				new CodeInstruction(OpCodes.Ldarg_0, null),
+				new CodeInstruction(OpCodes.Brfalse, skip),
+				new CodeInstruction(OpCodes.Ldarg_0, null),
+				new CodeInstruction(OpCodes.Ldfld, _rpCreature),
+				new CodeInstruction(OpCodes.Brfalse, skip),
+				new CodeInstruction(OpCodes.Ldarg_0, null),
+				new CodeInstruction(OpCodes.Ldfld, _rpCreature),
+				new CodeInstruction(OpCodes.Ldfld, _rpMeta),
+				new CodeInstruction(OpCodes.Brfalse, skip),
+				new CodeInstruction(OpCodes.Ldarg_0, null),
+				new CodeInstruction(OpCodes.Ldfld, _rpCreature),
+				new CodeInstruction(OpCodes.Ldfld, _rpObserve),
+				new CodeInstruction(OpCodes.Brfalse, skip),
+				new CodeInstruction(OpCodes.Ldarg_0, null),
+				new CodeInstruction(OpCodes.Ldfld, _rpRiskColor),
+				new CodeInstruction(OpCodes.Brfalse, skip),
+				new CodeInstruction(OpCodes.Ldarg_0, null),
+				new CodeInstruction(OpCodes.Ldfld, _rpRiskLevel),
+				new CodeInstruction(OpCodes.Brtrue, start),
+				ret
+			});
+			return list;
+		}
+
 		private static void RiskSuppressPatch(Assembly asm, string key, string typeName)
 		{
 			Type t = asm.GetType(typeName);
@@ -7859,6 +8659,8 @@ namespace FastFix
 		// FourFools.HP_CSUnit.CSUnit_OnExit (postfix of CreatureSelectUnit.OnExit) reads __instance._creatureIdMod.id; Start calls
 		// OnExit before the door gets its abnormality, so _creatureIdMod is null and it throws (new game, twice). The Prefix skips
 		// the postfix while _creatureIdMod is null: it only swaps the frame sprite of the mod's own abnormalities. No handlers.
+		// The target is static and its unit parameter is named __instance, which Harmony 1.0.9.1 cannot bind for a static method
+		// (install failed with "Cannot get instance from static method"), so a Transpiler puts the null check at the body start.
 		private static FieldInfo _csIdMod;
 
 		private static void InstallFourFoolsSelect(Assembly asm)
@@ -7878,20 +8680,39 @@ namespace FastFix
 				Missing(key, "CSUnit_OnExit without exception handlers");
 				return;
 			}
-			FastFixModule.Harmony.Patch(m, new HarmonyMethod(Own("FourFoolsSelectPrefix")), null);
+			ParameterInfo[] ps = m.GetParameters();
+			if (ps.Length != 1 || !_csIdMod.DeclaringType.IsAssignableFrom(ps[0].ParameterType))
+			{
+				Missing(key, "CSUnit_OnExit(CreatureSelectUnit)");
+				return;
+			}
+			FastFixModule.Harmony.Patch(m, null, null, new HarmonyMethod(Own("FourFoolsSelectTranspiler")));
 			Patched(key, m);
 		}
 
-		public static bool FourFoolsSelectPrefix(object __instance)
+		// Prepends: if (arg0 == null || arg0._creatureIdMod == null) return; the original body follows unchanged.
+		public static IEnumerable<CodeInstruction> FourFoolsSelectTranspiler(IEnumerable<CodeInstruction> instructions, ILGenerator il)
 		{
-			try
+			List<CodeInstruction> list = new List<CodeInstruction>(instructions);
+			if (list.Count == 0)
 			{
-				return __instance != null && _csIdMod.GetValue(__instance) != null;
+				return list;
 			}
-			catch (Exception)
+			Label start = il.DefineLabel();
+			Label skip = il.DefineLabel();
+			list[0].labels.Add(start);
+			CodeInstruction ret = new CodeInstruction(OpCodes.Ret, null);
+			ret.labels.Add(skip);
+			list.InsertRange(0, new CodeInstruction[]
 			{
-				return true;
-			}
+				new CodeInstruction(OpCodes.Ldarg_0, null),
+				new CodeInstruction(OpCodes.Brfalse, skip),
+				new CodeInstruction(OpCodes.Ldarg_0, null),
+				new CodeInstruction(OpCodes.Ldfld, _csIdMod),
+				new CodeInstruction(OpCodes.Brtrue, start),
+				ret
+			});
+			return list;
 		}
 
 		// HMI_AgentP_MOD.Harmony_Patch.CreatureInfoOpenArea_OnOverlayEnter_Post reads CreatureInfoWindow.CurrentWindow.MetaInfo.id
@@ -12414,6 +13235,133 @@ namespace FastFix
 		}
 	}
 
+	// Letterbox UI scale (task 099 23j): LetterboxCamera.ForceCameraRatio (StoryV2: story dialogue, department expansion) shrinks
+	// the scene cameras to a 16:9 rect on other aspects (16:10, 4:3, 21:9), but CanvasScaler.HandleScaleWithScreenSize takes its
+	// scale from the whole screen, not from the camera rect. A ScreenSpaceCamera canvas on such a camera is then scaled for the
+	// full screen inside the smaller viewport: too few canvas units, and centre-anchored panels spill over the black bars (the
+	// expansion screen at 1680x1050 cuts the top panel and the 'Day N' label). Fix: Postfix on CalculateAndSetAllCameraRatios
+	// (Start and every Update): when the screen size or the flag changed, each ScaleWithScreenSize scaler of a camera canvas on
+	// one of its cameras gets referenceResolution = original * screen / viewport per axis, which gives the viewport's scale for
+	// any match mode. At the forced ratio (16:9) or with the flag off the original is restored, so 16:9 stays vanilla.
+	public static class LetterboxUi
+	{
+		private static N.Flag _flag;
+		private static bool _errorLogged;
+		private static readonly Dictionary<int, long> LastKey = new Dictionary<int, long>();
+		private static readonly Dictionary<int, Vector2> Originals = new Dictionary<int, Vector2>();
+
+		internal static void Install(HarmonyInstance harmony, N.Flag flag)
+		{
+			_flag = flag;
+			MethodBase m = N.PatchUtil.Resolve(FastFixModule.Tag, typeof(LetterboxCamera.ForceCameraRatio), "CalculateAndSetAllCameraRatios", Type.EmptyTypes);
+			if (!object.ReferenceEquals(m, null))
+			{
+				N.PatchUtil.Install(harmony, FastFixModule.Tag, m, null, new HarmonyMethod(typeof(LetterboxUi).GetMethod("Postfix", BindingFlags.Public | BindingFlags.Static)));
+			}
+		}
+
+		// Per frame: one dictionary lookup, no allocation, until the screen size or the flag changes.
+		public static void Postfix(LetterboxCamera.ForceCameraRatio __instance)
+		{
+			bool on = _flag.On;
+			int w = Screen.width;
+			int h = Screen.height;
+			long key = ((long)w << 20) | ((long)h << 1) | (on ? 1L : 0L);
+			int id = __instance.GetInstanceID();
+			long last;
+			if (LastKey.TryGetValue(id, out last) && last == key)
+			{
+				return;
+			}
+			LastKey[id] = key;
+			if (!on && Originals.Count == 0)
+			{
+				return;
+			}
+			try
+			{
+				Apply(__instance, on, w, h);
+			}
+			catch (Exception e)
+			{
+				if (!_errorLogged)
+				{
+					_errorLogged = true;
+					N.ULog.Warn(FastFixModule.Tag, "LetterboxUi: canvas scale not adjusted (logged once): " + e.Message);
+				}
+			}
+		}
+
+		private static void Apply(LetterboxCamera.ForceCameraRatio fcr, bool on, int w, int h)
+		{
+			if (fcr.cameras == null || w <= 0 || h <= 0 || fcr.ratio.y <= 0f)
+			{
+				return;
+			}
+			float target = fcr.ratio.x / fcr.ratio.y;
+			bool fix = on && Mathf.Abs((float)w / (float)h - target) > 0.01f;
+			CanvasScaler[] all = Resources.FindObjectsOfTypeAll<CanvasScaler>();
+			int n = 0;
+			for (int i = 0; i < all.Length; i++)
+			{
+				CanvasScaler s = all[i];
+				if (s == null || !s.gameObject.scene.IsValid() || s.uiScaleMode != CanvasScaler.ScaleMode.ScaleWithScreenSize)
+				{
+					continue;
+				}
+				Canvas c = s.GetComponent<Canvas>();
+				if (c == null || c.renderMode != RenderMode.ScreenSpaceCamera || c.worldCamera == null || !HasCamera(fcr, c.worldCamera))
+				{
+					continue;
+				}
+				int sid = s.GetInstanceID();
+				Vector2 orig;
+				if (!Originals.TryGetValue(sid, out orig))
+				{
+					if (!fix)
+					{
+						continue;
+					}
+					orig = s.referenceResolution;
+					Originals[sid] = orig;
+				}
+				if (fix)
+				{
+					Rect r = c.worldCamera.rect;
+					float vw = r.width * w;
+					float vh = r.height * h;
+					if (vw < 1f || vh < 1f)
+					{
+						continue;
+					}
+					s.referenceResolution = new Vector2(orig.x * w / vw, orig.y * h / vh);
+				}
+				else
+				{
+					s.referenceResolution = orig;
+				}
+				n++;
+			}
+			if (n > 0)
+			{
+				N.ULog.Info(FastFixModule.Tag, "LetterboxUi: scene " + fcr.gameObject.scene.name + ", screen " + w + "x" + h + ", " + n + " canvas scaler(s) " + (fix ? "fitted to the letterbox" : "restored"));
+			}
+		}
+
+		private static bool HasCamera(LetterboxCamera.ForceCameraRatio fcr, Camera cam)
+		{
+			for (int i = 0; i < fcr.cameras.Count; i++)
+			{
+				LetterboxCamera.CameraRatio cr = fcr.cameras[i];
+				if (cr != null && cr.camera == cam)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
 	// ---------- Train Ego: HellTrainGift ----------
 
 	// OnGiveDamage finds a buff by type ADD_SUPERARMOR, casts it to its own debuff and sets RemainTime. A buff of another mod with
@@ -12487,10 +13435,198 @@ namespace FastFix
 		}
 	}
 
+	// ---------- BaseMod WorkerSpineAnimatorManager.Init: duplicate AgentAnimation key ----------
+
+	// Init scans every mod's AgentAnimation folder and Adds each subfolder under (modid, folder name) into two dictionaries.
+	// Two mods with the same key (Entrapment Glimmer and its Chinese rework: ("", "YinWeapon_MD")) make Add throw; the outer
+	// catch of Init writes BaseMods/error2.txt and returns before the vanilla and mod animator loops, so nameDicMod stays
+	// empty and every special weapon misses its animator (day 46 run, 2026-11-29). The Transpiler replaces the three Adds of
+	// the scan (before the copy constructors) with AddFirst: the first mod in the mod list keeps the key, the other is logged.
+	// Init has try/catch: patched only when 12Harmony builds the wrapper (handlers kept, KB BaseModding 2c); the patch is
+	// installed at FastFix init, before GameStaticDataLoader.LoadWorkerSpineData runs in GlobalGameManager.Awake.
+	public static class AgentAnimKeys
+	{
+		private const string Key = "FastFix.AgentAnimDuplicate";
+		private static int _replaced;
+
+		internal static void Install(N.Flag flag)
+		{
+			if (!flag.On)
+			{
+				return;
+			}
+			Type t = N.TypeCache.Resolve("WorkerSpine.WorkerSpineAnimatorManager");
+			MethodInfo m = null;
+			if (!object.ReferenceEquals(t, null))
+			{
+				MethodInfo[] ms = t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+				for (int i = 0; i < ms.Length; i++)
+				{
+					if (ms[i].Name == "Init" && ms[i].GetParameters().Length == 1)
+					{
+						m = ms[i];
+						break;
+					}
+				}
+			}
+			if (object.ReferenceEquals(m, null))
+			{
+				N.ULog.Warn(FastFixModule.Tag, Key + " not applied: WorkerSpine.WorkerSpineAnimatorManager.Init not found");
+				return;
+			}
+			if (!HasDuplicate())
+			{
+				N.ULog.Info(FastFixModule.Tag, Key + " not needed: no two mods share an AgentAnimation folder key (12Harmony not loaded for it)");
+				return;
+			}
+			if (!Covariance.Force12())
+			{
+				Covariance.NoH12(Key, "WorkerSpineAnimatorManager.Init has exception handlers and 12Harmony is not loaded; a duplicate AgentAnimation folder still loses all special weapon animations (BaseMods/error2.txt)");
+				return;
+			}
+			try
+			{
+				FastFixModule.Harmony.Patch(m, null, null, new HarmonyMethod(typeof(AgentAnimKeys).GetMethod("Transpiler", BindingFlags.Public | BindingFlags.Static)));
+			}
+			catch (Exception e)
+			{
+				N.ULog.Error(FastFixModule.Tag, Key + " patch failed: " + (e.InnerException != null ? e.InnerException.Message : e.Message));
+				return;
+			}
+			N.ULog.Info(FastFixModule.Tag, Key + " installed: WorkerSpineAnimatorManager.Init (" + _replaced + " Add calls)");
+		}
+
+		// Same keys as the scan of Init: (ModInfo.modid, subfolder name of the mod's AgentAnimation folder). The mod list is
+		// filled before mod DLLs initialize. An error counts as a duplicate (patch as before).
+		private static bool HasDuplicate()
+		{
+			try
+			{
+				HashSet<string> seen = new HashSet<string>();
+				List<ModInfo> mods = ((Add_On)Add_On.instance).ModList;
+				for (int i = 0; i < mods.Count; i++)
+				{
+					ModInfo mi = mods[i];
+					System.IO.DirectoryInfo dir = Add_On.CheckNamedDir(mi.modpath, "AgentAnimation");
+					if (dir == null)
+					{
+						continue;
+					}
+					System.IO.DirectoryInfo[] subs = dir.GetDirectories();
+					for (int j = 0; j < subs.Length; j++)
+					{
+						if (!seen.Add(mi.modid + "\n" + subs[j].Name))
+						{
+							return true;
+						}
+					}
+				}
+				return false;
+			}
+			catch (Exception e)
+			{
+				N.ULog.Warn(FastFixModule.Tag, Key + ": AgentAnimation pre-scan failed (" + e.Message + "), patching anyway");
+				return true;
+			}
+		}
+
+		public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+		{
+			Type objDic = typeof(Dictionary<LobotomyBaseMod.KeyValuePairSS, object>);
+			Type strDic = typeof(Dictionary<LobotomyBaseMod.KeyValuePairSS, string>);
+			MethodInfo addObj = typeof(AgentAnimKeys).GetMethod("AddObj", BindingFlags.Public | BindingFlags.Static);
+			MethodInfo addPath = typeof(AgentAnimKeys).GetMethod("AddPath", BindingFlags.Public | BindingFlags.Static);
+			List<CodeInstruction> list = new List<CodeInstruction>(instructions);
+			int objs = 0;
+			int paths = 0;
+			for (int i = 0; i < list.Count; i++)
+			{
+				CodeInstruction ci = list[i];
+				MethodBase mb = ci.operand as MethodBase;
+				if (object.ReferenceEquals(mb, null))
+				{
+					continue;
+				}
+				Type dt = mb.DeclaringType;
+				// The scan ends where the copies of both dictionaries are made: later Adds belong to other loops.
+				if (ci.opcode == OpCodes.Newobj && (object.ReferenceEquals(dt, objDic) || object.ReferenceEquals(dt, strDic)) && mb.GetParameters().Length == 1)
+				{
+					break;
+				}
+				if ((ci.opcode == OpCodes.Callvirt || ci.opcode == OpCodes.Call) && mb.Name == "Add")
+				{
+					if (object.ReferenceEquals(dt, objDic))
+					{
+						ci.opcode = OpCodes.Call;
+						ci.operand = addObj;
+						objs++;
+					}
+					else if (object.ReferenceEquals(dt, strDic))
+					{
+						ci.opcode = OpCodes.Call;
+						ci.operand = addPath;
+						paths++;
+					}
+				}
+			}
+			// Harmony applies nothing when the Transpiler throws: another BaseMod build stays as it is.
+			if (objs != 2 || paths != 1)
+			{
+				throw new InvalidOperationException("unexpected body of WorkerSpineAnimatorManager.Init: " + objs + " data and " + paths + " path Adds in the AgentAnimation scan");
+			}
+			_replaced = objs + paths;
+			return list;
+		}
+
+		// Same stack as Dictionary.Add (instance, key, value). The first folder of a key wins, as later lookups expect one.
+		// The path of a key is added after its data; a key whose path is already taken (first mod had no skeleton file) keeps
+		// no data from the second mod either, so data and atlas always come from one folder.
+		private static Dictionary<LobotomyBaseMod.KeyValuePairSS, object> _curObj;
+		private static Dictionary<LobotomyBaseMod.KeyValuePairSS, string> _curPath;
+
+		public static void AddObj(Dictionary<LobotomyBaseMod.KeyValuePairSS, object> d, LobotomyBaseMod.KeyValuePairSS key, object value)
+		{
+			if (!object.ReferenceEquals(d, _curObj))
+			{
+				_curObj = d;
+				_curPath = null;
+			}
+			if (!d.ContainsKey(key) && (_curPath == null || !_curPath.ContainsKey(key)))
+			{
+				d.Add(key, value);
+			}
+		}
+
+		public static void AddPath(Dictionary<LobotomyBaseMod.KeyValuePairSS, string> d, LobotomyBaseMod.KeyValuePairSS key, string path)
+		{
+			_curPath = d;
+			string first;
+			if (!d.TryGetValue(key, out first))
+			{
+				d.Add(key, path);
+				return;
+			}
+			N.ULog.Warn(FastFixModule.Tag, "duplicate-agentanimation-key '" + System.IO.Path.GetFileName(path) + "': two mods have this AgentAnimation folder under the same mod id; used " + ModDir(first) + ", skipped " + ModDir(path) + " (without FastFix.AgentAnimDuplicate this stops all agent animation loading)");
+		}
+
+		// <mod>/AgentAnimation/<name> -> <mod> folder name.
+		private static string ModDir(string path)
+		{
+			try
+			{
+				return System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(path)));
+			}
+			catch (Exception)
+			{
+				return path;
+			}
+		}
+	}
+
 	// ---------- FEW RiskLevel, Elysia RiskLevel ----------
 
 	// Their Postfix on CreaturePortrait.UpdateCheck reads creature.metaInfo without the isInit check of the original, so an
-	// empty slot throws on every SefiraPanel.Update. The Postfix has a foreach and cannot be patched (GL-53); empty slots get
+	// empty slot throws on every SefiraPanel.Update. The Postfix has a foreach (GL-53; FastFix.RiskPortraitParts guards its other null parts); empty slots get
 	// a placeholder creature whose id no level holds, and the Postfix ends at HasCreature. Vanilla and the other known
 	// Postfixes gate on isInit, which stays false, or tolerate it (Eight-tailed Fox: script is null). SefiraPanel.Start has
 	// no handlers and runs before the first Update.
@@ -13725,6 +14861,7 @@ namespace FastFix
 				}
 				return last;
 			}
+			InstallShellEnable(a);
 			N.Flag flag = N.Config.BindFlag("FastFix.PinelWorkText", true, "Pinel Luti's Creature: its CheckWorkProcessText prefix no longer throws and catches an exception in every containment unit each tick. Read at game start.");
 			if (!flag.On)
 			{
@@ -13744,6 +14881,42 @@ namespace FastFix
 			FastFixModule.Harmony.Patch(m, null, null, transpiler);
 			N.ULog.Info(FastFixModule.Tag, "pinel fix installed");
 			return true;
+		}
+
+		// PinelLuti_TheShellTrumpet.OnStageStart adds PinelLuti_TheShellTrumpetAnim to an active object; Unity runs its OnEnable
+		// inside AddComponent, before SetScript, and OnEnable reads script.model -> one NRE per stage start (day 46 run,
+		// 2026-11-29). SetScript then hides the object through Default(). The Prefix skips OnEnable until the script is set.
+		// OnEnable has no handlers.
+		private static FieldInfo _shellScript;
+
+		private static void InstallShellEnable(Assembly a)
+		{
+			if (!N.Config.BindFlag("FastFix.PinelShellEnable", true, "Pinel Luti's Creature (The Shell Trumpet): its escape animation no longer throws when it is created at the start of each day. Read at game start.").On)
+			{
+				return;
+			}
+			Type t = a.GetType("PinelLuti.TheShellTrumpet.Creature.PinelLuti_TheShellTrumpetAnim");
+			MethodInfo m = object.ReferenceEquals(t, null) ? null : t.GetMethod("OnEnable", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
+			_shellScript = object.ReferenceEquals(t, null) ? null : t.GetField("script", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+			if (object.ReferenceEquals(m, null) || object.ReferenceEquals(_shellScript, null) || !typeof(CreatureBase).IsAssignableFrom(_shellScript.FieldType))
+			{
+				N.ULog.Warn(FastFixModule.Tag, "pinel shell enable fix not applied: PinelLuti_TheShellTrumpetAnim.OnEnable / script not found");
+				return;
+			}
+			MethodBody b = m.GetMethodBody();
+			if (b == null || b.ExceptionHandlingClauses.Count > 0)
+			{
+				N.ULog.Warn(FastFixModule.Tag, "pinel shell enable fix not applied: OnEnable has exception handlers");
+				return;
+			}
+			bool ok = N.PatchUtil.Install(FastFixModule.Harmony, FastFixModule.Tag, m, new HarmonyMethod(typeof(PinelFix).GetMethod("ShellEnablePrefix", BindingFlags.Public | BindingFlags.Static)), null);
+			N.ULog.Info(FastFixModule.Tag, "pinel shell enable fix " + (ok ? "installed" : "failed") + " (PinelLuti_TheShellTrumpetAnim.OnEnable)");
+		}
+
+		public static bool ShellEnablePrefix(object __instance)
+		{
+			CreatureBase script = _shellScript.GetValue(__instance) as CreatureBase;
+			return script != null && script.model != null;
 		}
 
 		public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
@@ -14242,41 +15415,130 @@ namespace FastFix
 	// Agent name plate flicker on hover (vanilla AgentUI.SetOverlayState): hovering an agent scales its plate (ActiveControl) to
 	// 1.15. UnitMouseEventManager knows the pointer is over the world only through uGUI enter/exit on its background, so the
 	// enlarged plate under the pointer sends OnPointerExit, which clears the hover; the plate shrinks, the background gets the
-	// pointer back and the agent is hovered again, every frame. Fix: Postfix: while enlarged, the plate does not block uGUI rays
-	// (CanvasGroup.blocksRaycasts); at normal size it behaves as in the game.
+	// pointer back and the agent is hovered again, every frame. Fix: Postfix on the callers (AgentUnit OnPointEnter, OnPointExit,
+	// OnEnterDragArea, OnExitDragArea; SetOverlayState itself is a one-line method Mono may inline, task 099 23c): while the plate
+	// is enlarged it does not block uGUI rays (CanvasGroup.blocksRaycasts); at normal size it behaves as in the game. The state is
+	// read from the plate, so the callers' early returns (dead, selected) leave it as the game left it.
+	// 1.84 (task 099 23c): the hover preview of AgentInfoWindow (CreateWindow from AgentUnit.OnPointEnter) opens under the
+	// pointer when the agent stands in the window area; the window takes the uGUI ray, OnPointerExit clears the hover,
+	// OnPointExit -> OnClearOverlay closes it, the agent is hovered again: the window flickers. While the window is only a
+	// hover preview it does not block rays (CanvasGroup on the window); any other open, a select or the pointer leaving makes
+	// it block again. Vanilla could not reach the preview's buttons either (leaving the agent closed it).
 	public static class AgentHover
 	{
 		private static bool _errorLogged;
+		private static bool _hoverOpen;
+		private static readonly string[] Callers = new string[] { "OnPointEnter", "OnPointExit", "OnEnterDragArea", "OnExitDragArea" };
 
 		internal static void Install(HarmonyInstance harmony)
 		{
-			MethodBase m = N.PatchUtil.Resolve(FastFixModule.Tag, typeof(InGameUI.AgentUI), "SetOverlayState", new Type[] { typeof(bool) });
-			if (object.ReferenceEquals(m, null))
+			HarmonyMethod post = new HarmonyMethod(typeof(AgentHover).GetMethod("CallerPostfix", BindingFlags.Public | BindingFlags.Static));
+			for (int i = 0; i < Callers.Length; i++)
+			{
+				MethodBase m = N.PatchUtil.Resolve(FastFixModule.Tag, typeof(AgentUnit), Callers[i], Type.EmptyTypes);
+				if (!object.ReferenceEquals(m, null))
+				{
+					HarmonyMethod pre = i == 0 ? new HarmonyMethod(typeof(AgentHover).GetMethod("EnterPrefix", BindingFlags.Public | BindingFlags.Static)) : null;
+					N.PatchUtil.Install(harmony, FastFixModule.Tag, m, pre, post);
+					if (i == 1)
+					{
+						N.PatchUtil.Install(harmony, FastFixModule.Tag, m, null, new HarmonyMethod(typeof(AgentHover).GetMethod("ReleasePostfix", BindingFlags.Public | BindingFlags.Static)));
+					}
+				}
+			}
+			MethodBase sel = N.PatchUtil.Resolve(FastFixModule.Tag, typeof(AgentUnit), "OnSelect", Type.EmptyTypes);
+			if (!object.ReferenceEquals(sel, null))
+			{
+				N.PatchUtil.Install(harmony, FastFixModule.Tag, sel, null, new HarmonyMethod(typeof(AgentHover).GetMethod("ReleasePostfix", BindingFlags.Public | BindingFlags.Static)));
+			}
+			MethodBase create = N.PatchUtil.Resolve(FastFixModule.Tag, typeof(AgentInfoWindow), "CreateWindow", new Type[] { typeof(AgentModel), typeof(bool) });
+			if (!object.ReferenceEquals(create, null))
+			{
+				N.PatchUtil.Install(harmony, FastFixModule.Tag, create, null, new HarmonyMethod(typeof(AgentHover).GetMethod("CreatePostfix", BindingFlags.Public | BindingFlags.Static)));
+			}
+		}
+
+		// AgentUnit.OnPointEnter: a CreateWindow inside it is a hover preview; CallerPostfix clears the flag.
+		public static void EnterPrefix()
+		{
+			_hoverOpen = true;
+		}
+
+		// Any CreateWindow outside AgentUnit.OnPointEnter (slots, department panel, status window, customizing) blocks rays;
+		// an early null return (non-NORMAL window open) leaves the window as it was.
+		public static void CreatePostfix(AgentInfoWindow __result)
+		{
+			if (__result == null)
 			{
 				return;
 			}
-			N.PatchUtil.Install(harmony, FastFixModule.Tag, m, null, new HarmonyMethod(typeof(AgentHover).GetMethod("Postfix", BindingFlags.Public | BindingFlags.Static)));
+			SetWindowRays(!_hoverOpen);
 		}
 
-		public static void Postfix(InGameUI.AgentUI __instance, bool b)
+		// AgentUnit.OnSelect (window pinned) and OnPointExit (preview closed or pinned data restored): the window blocks rays again.
+		public static void ReleasePostfix()
+		{
+			SetWindowRays(true);
+		}
+
+		private static void SetWindowRays(bool block)
 		{
 			try
 			{
-				GameObject plate = __instance.ActiveControl;
+				AgentInfoWindow w = AgentInfoWindow.currentWindow;
+				if (w == null)
+				{
+					return;
+				}
+				CanvasGroup g = w.gameObject.GetComponent<CanvasGroup>();
+				if (g == null)
+				{
+					if (block)
+					{
+						return;
+					}
+					g = w.gameObject.AddComponent<CanvasGroup>();
+				}
+				if (g.blocksRaycasts != block)
+				{
+					g.blocksRaycasts = block;
+				}
+			}
+			catch (Exception e)
+			{
+				if (!_errorLogged)
+				{
+					_errorLogged = true;
+					N.ULog.Error(FastFixModule.Tag, "agent info hover fix failed (logged once): " + e);
+				}
+			}
+		}
+
+		public static void CallerPostfix(AgentUnit __instance)
+		{
+			_hoverOpen = false;
+			try
+			{
+				if (__instance.agentUI == null)
+				{
+					return;
+				}
+				GameObject plate = __instance.agentUI.ActiveControl;
 				if (plate == null)
 				{
 					return;
 				}
+				bool enlarged = plate.transform.localScale.x > 1.01f;
 				CanvasGroup g = plate.GetComponent<CanvasGroup>();
 				if (g == null)
 				{
-					if (!b)
+					if (!enlarged)
 					{
 						return;
 					}
 					g = plate.AddComponent<CanvasGroup>();
 				}
-				g.blocksRaycasts = !b;
+				g.blocksRaycasts = !enlarged;
 			}
 			catch (Exception e)
 			{
@@ -14386,6 +15648,127 @@ namespace FastFix
 				_was = false;
 				_loading.SetValue(__instance, true);
 				N.ULog.Info(FastFixModule.Tag, "expansion: cancel after confirm ignored, the confirmed expansion proceeds");
+			}
+		}
+	}
+
+	// P9 (Sephirah portrait missing on the expansion screen), diagnostics only. Vanilla TryOpenSefira shows no portrait while the
+	// core suppression of that department is pending (empty sprite name), "<Name>Robot" after it, and none when
+	// CharacterResourceDataModel.GetSpine finds no sprite (AddStandingCG returns null). Postfix, read only: one WARN per department
+	// per screen with the boss mission state and the mods that patch the three methods. Kether never has one (vanilla).
+	public static class ExpandCgWatch
+	{
+		private static N.Flag _flag;
+		private static HarmonyInstance _harmony;
+		private static readonly Dictionary<int, bool> _reported = new Dictionary<int, bool>();
+		private static ExpandUI _screen;
+		private static int _errors;
+
+		internal static void Install(HarmonyInstance harmony, N.Flag flag)
+		{
+			_flag = flag;
+			_harmony = harmony;
+			MethodBase m = N.PatchUtil.Resolve(FastFixModule.Tag, typeof(ExpandUI), "TryOpenSefira", new Type[] { typeof(SefiraEnum) });
+			if (object.ReferenceEquals(m, null))
+			{
+				return;
+			}
+			N.PatchUtil.Install(harmony, FastFixModule.Tag, m, null, new HarmonyMethod(typeof(ExpandCgWatch).GetMethod("Postfix", BindingFlags.Public | BindingFlags.Static)));
+		}
+
+		public static void Postfix(ExpandUI __instance, SefiraEnum sefira)
+		{
+			// Only the departments TryOpenSefira gives a portrait; others (Kether, mod departments) leave currentCharacter as it was.
+			if (!_flag.On || !(sefira == SefiraEnum.MALKUT || sefira == SefiraEnum.YESOD || sefira == SefiraEnum.HOD || sefira == SefiraEnum.NETZACH || sefira == SefiraEnum.TIPERERTH1 || sefira == SefiraEnum.GEBURAH || sefira == SefiraEnum.CHESED || sefira == SefiraEnum.BINAH || sefira == SefiraEnum.CHOKHMAH))
+			{
+				return;
+			}
+			try
+			{
+				if (!object.ReferenceEquals(__instance, _screen))
+				{
+					_screen = __instance;
+					_reported.Clear();
+				}
+				string problem = null;
+				GameObject cg = __instance.currentCharacter;
+				if (cg == null)
+				{
+					problem = "no portrait object";
+				}
+				else
+				{
+					StoryStandingCGUI ui = cg.GetComponent<StoryStandingCGUI>();
+					if (ui != null && ui.imgBody != null && ui.imgBody.sprite == null)
+					{
+						problem = "portrait without a body sprite";
+					}
+				}
+				if (problem == null || _reported.ContainsKey((int)sefira))
+				{
+					return;
+				}
+				_reported[(int)sefira] = true;
+				MissionManager mm = MissionManager.instance;
+				bool finished = mm != null && mm.ExistsFinishedBossMission(sefira);
+				bool pending = mm != null && !finished && mm.ExistsBossMission(sefira);
+				string text = "expansion portrait of " + sefira + ": " + problem + (pending ? " (core suppression pending: the game shows none, vanilla)" : (finished ? " (core suppressed: sprite <Name>Robot)" : " (sprite not found or hidden by a mod)")) + "; owners TryOpenSefira " + Owners(typeof(ExpandUI), "TryOpenSefira", new Type[] { typeof(SefiraEnum) }) + ", AddStandingCG " + Owners(typeof(StoryStandingCGRootUI), "AddStandingCG", null) + ", GetSpine " + Owners(typeof(CharacterResourceDataModel), "GetSpine", null);
+				// Pending core suppression is the game's own rule: Info; the other cases: Warn.
+				if (pending)
+				{
+					N.ULog.Info(FastFixModule.Tag, text);
+				}
+				else
+				{
+					N.ULog.Warn(FastFixModule.Tag, text);
+				}
+			}
+			catch (Exception e)
+			{
+				_errors++;
+				if (_errors == 1)
+				{
+					N.ULog.Error(FastFixModule.Tag, "expansion portrait check failed (logged once): " + e);
+				}
+			}
+		}
+
+		// args null: by name only (a single overload). Our own owner is listed too.
+		private static string Owners(Type t, string name, Type[] args)
+		{
+			try
+			{
+				const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+				MethodInfo m = object.ReferenceEquals(args, null) ? t.GetMethod(name, all) : t.GetMethod(name, all, null, args, null);
+				Patches p = object.ReferenceEquals(m, null) ? null : _harmony.IsPatched(m);
+				if (p == null)
+				{
+					return "none";
+				}
+				List<string> owners = new List<string>();
+				AddOwners(owners, p.Prefixes);
+				AddOwners(owners, p.Postfixes);
+				AddOwners(owners, p.Transpilers);
+				return owners.Count == 0 ? "none" : string.Join(", ", owners.ToArray());
+			}
+			catch (Exception e)
+			{
+				return "? (" + e.Message + ")";
+			}
+		}
+
+		private static void AddOwners(List<string> owners, IEnumerable<Patch> patches)
+		{
+			if (patches == null)
+			{
+				return;
+			}
+			foreach (Patch p in patches)
+			{
+				if (!owners.Contains(p.owner))
+				{
+					owners.Add(p.owner);
+				}
 			}
 		}
 	}

@@ -129,7 +129,7 @@ namespace PerfPack
 		{
 			get
 			{
-				return "1.75c";
+				return "1.79";
 			}
 		}
 
@@ -383,6 +383,7 @@ namespace PerfPack
 			ok += UnitDepth.Install(harmony, unitDepth);
 			N.Flag agentAnimLod = N.Config.BindFlag("PerfPack.AgentAnimLod", true, "Zoomed out, agents refresh their animation one step less often than the game already does.");
 			want++;
+			AgentAnimLod.Combat = N.Config.BindFlag("PerfPack.AnimLodCombat", true, "With AgentAnimLod: an agent that attacks or suppresses keeps the game's own animation quality.");
 			ok += AgentAnimLod.Install(harmony, agentAnimLod);
 			N.Flag inventoryDefer = N.Config.BindFlag("PerfPack.InventoryDefer", true, "The EGO list is built a little at a time on the preparation screen instead of during the day load.");
 			want++;
@@ -444,6 +445,8 @@ namespace PerfPack
 			int cullOk = ClerkCull.Install(harmony, clerkCull, agentCull, !impostor.On);
 			ok += cullOk;
 			UnitGuard.Install(harmony, cullOk > 0);
+			want++;
+			ok += ClerkCount.Install(harmony, N.Config.BindInt("PerfPack.ClerkCount", 0, 0, 2, 1, "Clerks per department at day start: 0 standard (as in the game), 1 reduced (half, rounded up), 2 minimal (1 per department). Fewer clerks = more fps on large facilities; mechanics that use clerks get fewer of them. Applied from the next day."));
 			N.Flag advanced = N.Config.BindFlag("LogViewer.AdvancedLog", false, "Own log in Logs/ next to NailOptimization.dll instead of BaseMod Log.txt (5 files kept), a column of warnings, errors and mod file diagnostics, an alert badge on the Logs buttons. Needs LogViewer.Enabled. Read at game start.");
 			N.Flag quietLog = N.Config.BindFlag("PerfPack.QuietLog", true, "Ordinary game and BaseMod log lines are not written; warnings and errors stay. Does nothing while the advanced log is on. Read at game start.");
 			if (quietLog.On && !advanced.On)
@@ -1387,11 +1390,28 @@ namespace PerfPack
 
 		private static void Refresh(Camera cam)
 		{
+			// Silent Orchestra reads its effect canvas state for its range (GetCurrentRange is null while the canvas is
+			// disabled) and EffectRange throws on it every tick, so its finale never runs: that canvas is never culled.
+			List<Canvas> keep = new List<Canvas>();
+			foreach (SilentOrchestraAnim so in UnityEngine.Object.FindObjectsOfType<SilentOrchestraAnim>())
+			{
+				if (so.effectCanvas != null && so.effectCanvas.root != null)
+				{
+					keep.Add(so.effectCanvas.root);
+				}
+			}
+			for (int i = 0; i < keep.Count; i++)
+			{
+				if (_hidden.Remove(keep[i]))
+				{
+					keep[i].enabled = true;
+				}
+			}
 			List<Canvas> list = new List<Canvas>();
 			foreach (Canvas c in UnityEngine.Object.FindObjectsOfType<Canvas>())
 			{
 				// A layer the main camera does not draw belongs to another camera, which still needs it.
-				if (c.isRootCanvas && c.renderMode == RenderMode.WorldSpace && (cam.cullingMask & (1 << c.gameObject.layer)) != 0 && !_hidden.Contains(c))
+				if (c.isRootCanvas && c.renderMode == RenderMode.WorldSpace && (cam.cullingMask & (1 << c.gameObject.layer)) != 0 && !_hidden.Contains(c) && !keep.Contains(c))
 				{
 					list.Add(c);
 				}
@@ -3252,6 +3272,90 @@ namespace PerfPack
 		}
 	}
 
+	// ---------- ClerkCount ----------
+	// Clerks per department (task 099 23l). Vanilla Sefira.OnStageStart_first -> InitOfficerGroup creates
+	// min(10, 5 from day 45; openLevel * 2) clerks through OfficerManager.CreateOfficerModel and ignores its return value.
+	// InitOfficerGroup has a foreach (GL-53), so the stage start marks the window and CreateOfficerModel skips calls inside it:
+	// 1 Reduced keeps every second call (ceil(n/2)), 2 Minimal keeps the first. Other callers (LightsHammer warriors, debug
+	// officers) run outside the window. Read at each day start.
+	public static class ClerkCount
+	{
+		private const string Tag = "PerfPack";
+		private static N.IntParam _mode;
+		private static bool _inInit;
+		private static int _calls;
+		private static int _made;
+		private static bool _errorLogged;
+
+		internal static int Install(HarmonyInstance harmony, N.IntParam mode)
+		{
+			_mode = mode;
+			MethodBase start = N.PatchUtil.Resolve(Tag, typeof(Sefira), "OnStageStart_first", Type.EmptyTypes);
+			MethodBase create = N.PatchUtil.Resolve(Tag, typeof(OfficerManager), "CreateOfficerModel", new Type[] { typeof(string) });
+			if (object.ReferenceEquals(start, null) || object.ReferenceEquals(create, null))
+			{
+				return 0;
+			}
+			if (!N.PatchUtil.Install(harmony, Tag, create, new HarmonyMethod(typeof(ClerkCount).GetMethod("CreatePrefix", BindingFlags.Public | BindingFlags.Static)), null))
+			{
+				return 0;
+			}
+			N.PatchUtil.Install(harmony, Tag, start, new HarmonyMethod(typeof(ClerkCount).GetMethod("StartPrefix", BindingFlags.Public | BindingFlags.Static)), new HarmonyMethod(typeof(ClerkCount).GetMethod("StartPostfix", BindingFlags.Public | BindingFlags.Static)));
+			return 1;
+		}
+
+		public static void StartPrefix()
+		{
+			_inInit = _mode.Value > 0;
+			_calls = 0;
+			_made = 0;
+		}
+
+		public static void StartPostfix(Sefira __instance)
+		{
+			if (!_inInit)
+			{
+				return;
+			}
+			_inInit = false;
+			if (_calls > _made)
+			{
+				try
+				{
+					N.ULog.Info(Tag, "ClerkCount: " + __instance.sefiraEnum + " " + _made + " of " + _calls + " clerks (mode " + _mode.Value + ")");
+				}
+				catch (Exception e)
+				{
+					if (!_errorLogged)
+					{
+						_errorLogged = true;
+						N.ULog.Warn(Tag, "ClerkCount log failed (logged once): " + e.Message);
+					}
+				}
+			}
+		}
+
+		// false = this clerk is not created; InitOfficerGroup ignores the null result.
+		public static bool CreatePrefix(ref OfficerModel __result)
+		{
+			if (!_inInit)
+			{
+				return true;
+			}
+			int k = _calls;
+			_calls++;
+			int mode = _mode.Value;
+			bool keep = mode <= 0 || (mode == 1 ? (k & 1) == 0 : k == 0);
+			if (keep)
+			{
+				_made++;
+				return true;
+			}
+			__result = null;
+			return false;
+		}
+	}
+
 	// ---------- ClerkCull ----------
 	// Clerks and agents outside the view stop animating and drawing. Attacks, suicide, work and damage are driven by animation events,
 	// so only a unit that is idle or walking qualifies; any other state brings it back on the next sweep.
@@ -3784,6 +3888,27 @@ namespace PerfPack
 		private static int _lastClerks = -1;
 		private static readonly Dictionary<AgentModel, bool> _ctlReported = new Dictionary<AgentModel, bool>();
 		private static readonly List<Spine.Unity.SkeletonRenderer> _skeletons = new List<Spine.Unity.SkeletonRenderer>();
+		// WorkWatch: agent in MANAGE without a skill, standing; game time of the first such check.
+		private static N.Flag _workFlag;
+		private static bool _workFailed;
+		private static bool _ordFailed;
+		private static readonly Dictionary<AgentModel, float> _workSince = new Dictionary<AgentModel, float>();
+		private static readonly Dictionary<AgentModel, bool> _workReported = new Dictionary<AgentModel, bool>();
+		// OrdealWatch.
+		private const float OrdealZeroSec = 10f;
+		private const float OrdealIdleSec = 120f;
+		private const float PendingSec = 3f;
+		private static N.Flag _ordFlag;
+		private static readonly Dictionary<CreatureModel, float> _zeroSince = new Dictionary<CreatureModel, float>();
+		private static readonly Dictionary<CreatureModel, bool> _zeroDone = new Dictionary<CreatureModel, bool>();
+		// Per check: ordeal -> at least one of its creatures still ESCAPE.
+		private static readonly Dictionary<OrdealBase, bool> _ordAlive = new Dictionary<OrdealBase, bool>();
+		private static readonly Dictionary<OrdealBase, float> _ordIdleSince = new Dictionary<OrdealBase, float>();
+		private static readonly Dictionary<OrdealBase, bool> _ordReported = new Dictionary<OrdealBase, bool>();
+		private static FieldInfo _removedField;
+		private static bool _removedLooked;
+		private static float _pendingSince = -1f;
+		private static bool _pendingReported;
 		private static string _reportPath;
 		private static int _reportLines;
 
@@ -3807,13 +3932,15 @@ namespace PerfPack
 			}
 			_flag = N.Config.BindFlag("PerfPack.VisibilityGuard", true, "Once a second: an agent or clerk in view that the culling still keeps hidden is shown again; after 3 such repairs in a day culling is off for the session. An agent in view without a drawn body is noted in Logs/NailReport.txt.");
 			_ctlFlag = N.Config.BindFlag("PerfPack.ControlWatch", true, "An agent that stays uncontrollable (not panic) for 120 s of game time is noted in the log and Logs/NailReport.txt with the action and the mods that patch it. Nothing is changed.");
+			_workFlag = N.Config.BindFlag("PerfPack.WorkWatch", true, "An agent sent to work that neither works nor moves for 120 s of game time is noted in the log and Logs/NailReport.txt with the mods that patch the work start. Nothing is changed.");
+			_ordFlag = N.Config.BindFlag("PerfPack.OrdealWatch", true, "An ordeal creature left at 0 HP without dying for 10 s of game time gets the game's own suppression call once, and the result goes to Logs/NailReport.txt. An ordeal that stays active with no living creature, or an ordeal update that stops finishing, is noted there too.");
 			N.ULog.Info(Tag, hosted ? "UnitGuard on" : "UnitGuard off: no GameManager.Update host");
 		}
 
 		// ClerkCull.Prefix (GameManager.Update), before its own checks.
 		internal static void Tick(GameManager gm)
 		{
-			if (_failed || !_active || _flag == null || (!_flag.On && !_ctlFlag.On))
+			if (_failed || !_active || _flag == null || (!_flag.On && !_ctlFlag.On && !_workFlag.On && !_ordFlag.On))
 			{
 				return;
 			}
@@ -3852,6 +3979,31 @@ namespace PerfPack
 				{
 					CheckControl();
 				}
+				// The watchers fail alone: VisibilityGuard and ControlWatch stay on.
+				if (_workFlag.On && !_workFailed)
+				{
+					try
+					{
+						CheckWork();
+					}
+					catch (Exception e)
+					{
+						_workFailed = true;
+						N.ULog.Warn(Tag, "WorkWatch off for the session: " + e);
+					}
+				}
+				if (_ordFlag.On && !_ordFailed)
+				{
+					try
+					{
+						CheckOrdeals();
+					}
+					catch (Exception e)
+					{
+						_ordFailed = true;
+						N.ULog.Warn(Tag, "OrdealWatch off for the session: " + e);
+					}
+				}
 				// Culled units now, for live checks and player logs: at most once a minute and only when changed.
 				if (now >= _nextCount)
 				{
@@ -3883,6 +4035,15 @@ namespace PerfPack
 			_since.Clear();
 			_sinceAction.Clear();
 			_ctlReported.Clear();
+			_workSince.Clear();
+			_workReported.Clear();
+			_zeroSince.Clear();
+			_zeroDone.Clear();
+			_ordAlive.Clear();
+			_ordIdleSince.Clear();
+			_ordReported.Clear();
+			_pendingSince = -1f;
+			_pendingReported = false;
 			_repairs = 0;
 		}
 
@@ -3997,22 +4158,32 @@ namespace PerfPack
 				Spine.Unity.SkeletonRenderer sk = _skeletons[i];
 				MeshRenderer mr = sk.GetComponent<MeshRenderer>();
 				MeshFilter mf = sk.GetComponent<MeshFilter>();
-				if (sk.enabled && mr != null && mr.enabled && (mf == null || mf.sharedMesh != null))
+				if (sk.enabled && mr != null && mr.enabled && (mf == null || (mf.sharedMesh != null && mf.sharedMesh.vertexCount > 0)) && (sk.skeleton == null || sk.skeleton.A > 0f))
 				{
 					return null;
 				}
 			}
 			Spine.Unity.SkeletonRenderer first = _skeletons[0];
 			MeshRenderer r0 = first.GetComponent<MeshRenderer>();
+			MeshFilter f0 = first.GetComponent<MeshFilter>();
+			string lod = ", optimizeLevel " + first.optimizeLevel;
 			if (!first.enabled)
 			{
-				return "skeleton " + first.name + " off";
+				return "skeleton " + first.name + " off" + lod;
 			}
 			if (r0 == null || !r0.enabled)
 			{
-				return "mesh renderer " + first.name + " off";
+				return "mesh renderer " + first.name + " off" + lod;
 			}
-			return "mesh " + first.name + " missing";
+			if (f0 != null && f0.sharedMesh == null)
+			{
+				return "mesh " + first.name + " missing" + lod;
+			}
+			if (f0 != null && f0.sharedMesh.vertexCount == 0)
+			{
+				return "mesh " + first.name + " empty" + lod;
+			}
+			return "skeleton " + first.name + " alpha 0" + lod;
 		}
 
 		private static void Repair(WorkerModel m, int id)
@@ -4079,6 +4250,225 @@ namespace PerfPack
 			}
 		}
 
+		// WorkWatch: ManageCreature sets MANAGE and a command; UseSkill.InitUseSkillAction at the room sets currentSkill. A throw in
+		// between leaves the agent standing in MANAGE without a skill. One line per episode; nothing is changed.
+		private static void CheckWork()
+		{
+			float now = Time.time;
+			IList<AgentModel> agents = AgentManager.instance.GetAgentList();
+			for (int i = 0; i < agents.Count; i++)
+			{
+				AgentModel m = agents[i];
+				if (m == null)
+				{
+					continue;
+				}
+				MovableObjectNode node = m.GetMovableNode();
+				if (m.IsDead() || m.GetState() != AgentAIState.MANAGE || m.currentSkill != null || node == null || node.IsMoving())
+				{
+					_workSince.Remove(m);
+					_workReported.Remove(m);
+					continue;
+				}
+				float t;
+				if (!_workSince.TryGetValue(m, out t))
+				{
+					_workSince[m] = now;
+				}
+				else if (now - t >= StuckSec && !_workReported.ContainsKey(m))
+				{
+					_workReported[m] = true;
+					WorkerCommand cmd = m.GetCurrentCommand();
+					Line(false, "WorkWatch: " + m.GetUnitName() + " sent to work on " + (m.target == null ? "none" : m.target.GetUnitName()) + " but neither works nor moves for " + Mathf.RoundToInt(now - t) + " s: command " + (cmd == null ? "none" : cmd.GetType().Name) + "; owners UseSkill.InitUseSkillAction " + Owners(typeof(UseSkill), "InitUseSkillAction", null) + ", CreatureInfoWindow.CreateWindow_Mod " + Owners(typeof(CreatureInfoWindow), "CreateWindow_Mod", null) + ". Nothing changed.");
+				}
+			}
+		}
+
+		// OrdealWatch. CreatureModel.TakeDamage calls Suppressed only while ESCAPE and hp <= 0, and Suppressed sends its notice and
+		// buff callbacks before it sets SUPPRESSED: one throwing listener leaves the creature at 0 HP for good. After OrdealZeroSec
+		// the same call is made once more, guarded, and its result is logged (the exception names the mod).
+		private static void CheckOrdeals()
+		{
+			OrdealManager om = OrdealManager.instance;
+			if (om == null)
+			{
+				return;
+			}
+			float now = Time.time;
+			OrdealCreatureModel[] list = om.GetOrdealCreatureList();
+			_ordAlive.Clear();
+			for (int i = 0; i < list.Length; i++)
+			{
+				OrdealCreatureModel c = list[i];
+				if (c == null)
+				{
+					continue;
+				}
+				bool escape = c.state == CreatureState.ESCAPE;
+				OrdealBase o = c.OrdealBase;
+				if (o != null)
+				{
+					bool any;
+					_ordAlive.TryGetValue(o, out any);
+					_ordAlive[o] = any || escape;
+				}
+				if (_zeroDone.ContainsKey(c))
+				{
+					continue;
+				}
+				if (!escape || c.hp > 0f)
+				{
+					_zeroSince.Remove(c);
+					continue;
+				}
+				float t;
+				if (!_zeroSince.TryGetValue(c, out t))
+				{
+					_zeroSince[c] = now;
+				}
+				else if (now - t >= OrdealZeroSec)
+				{
+					_zeroDone[c] = true;
+					_zeroSince.Remove(c);
+					ForceSuppress(c, now - t);
+				}
+			}
+			CheckIdleOrdeals(om, now);
+			CheckPending(om, now);
+		}
+
+		private static void ForceSuppress(OrdealCreatureModel c, float sec)
+		{
+			Type st = c.script == null ? null : c.script.GetType();
+			string name;
+			try
+			{
+				name = c.GetUnitName();
+			}
+			catch (Exception)
+			{
+				name = "ordeal creature " + c.instanceId;
+			}
+			string head = "OrdealWatch: " + name + " (" + (object.ReferenceEquals(st, null) ? "no script" : st.FullName + " / " + AssemblyName(st)) + ") at 0 HP but not suppressed for " + Mathf.RoundToInt(sec) + " s; owners Suppressed " + Owners(typeof(CreatureModel), "Suppressed", Type.EmptyTypes) + ", OnSuppressed " + Owners(st, "OnSuppressed", Type.EmptyTypes);
+			// Only where the next hit would make the same call: a vanilla ordeal script, a creature with HP that is still on the map
+			// and targetable. Mod ordeals may keep 0 HP on purpose (phases): line only.
+			MovableObjectNode node = c.GetMovableNode();
+			bool vanilla = !object.ReferenceEquals(st, null) && object.ReferenceEquals(st.Assembly, typeof(CreatureModel).Assembly);
+			if (!vanilla || c.maxHp <= 0 || node == null || !node.isActive || !c.IsAttackTargetable())
+			{
+				Line(false, head + "; " + (vanilla ? "not targetable" : "mod ordeal") + ", nothing changed");
+				return;
+			}
+			Line(true, head + "; calling Suppressed once");
+			try
+			{
+				c.Suppressed();
+				if (c.state == CreatureState.ESCAPE)
+				{
+					Line(false, "OrdealWatch: " + name + " Suppressed returned without effect (blocked by a patch, owners above); nothing else done");
+				}
+				else
+				{
+					Line(true, "OrdealWatch: " + name + " state now " + c.state);
+				}
+			}
+			catch (Exception e)
+			{
+				Line(true, "OrdealWatch: Suppressed of " + name + " threw " + e.GetType().Name + ": " + e.Message + " at " + StackHead(e.StackTrace, 3));
+			}
+		}
+
+		// An active ordeal whose creatures all stopped (none ESCAPE) for OrdealIdleSec: each ordeal type ends itself, so only a line.
+		private static void CheckIdleOrdeals(OrdealManager om, float now)
+		{
+			List<OrdealBase> act = om.GetActivatedOrdeals();
+			if (act == null)
+			{
+				return;
+			}
+			for (int i = 0; i < act.Count; i++)
+			{
+				OrdealBase o = act[i];
+				bool any;
+				if (o == null || _ordReported.ContainsKey(o) || !_ordAlive.TryGetValue(o, out any) || any)
+				{
+					if (o != null)
+					{
+						_ordIdleSince.Remove(o);
+					}
+					continue;
+				}
+				float t;
+				if (!_ordIdleSince.TryGetValue(o, out t))
+				{
+					_ordIdleSince[o] = now;
+				}
+				else if (now - t >= OrdealIdleSec)
+				{
+					_ordReported[o] = true;
+					Type ot = o.GetType();
+					Line(false, "OrdealWatch: ordeal " + ot.FullName + " (" + AssemblyName(ot) + ") still active " + Mathf.RoundToInt(now - t) + " s after all its creatures stopped (may be waiting for a next wave); FixedUpdate owners" + Owners(ot, "FixedUpdate", Type.EmptyTypes) + ". Nothing changed.");
+				}
+			}
+		}
+
+		// OrdealManager.OnFixedUpdate resets _removedOrdeals at its end on every fixed step. A list that stays non-empty while game
+		// time runs means a creature or ordeal update throws before the end on every step (no handler in that loop).
+		private static void CheckPending(OrdealManager om, float now)
+		{
+			if (_pendingReported)
+			{
+				return;
+			}
+			if (!_removedLooked)
+			{
+				_removedLooked = true;
+				_removedField = typeof(OrdealManager).GetField("_removedOrdeals", BindingFlags.Instance | BindingFlags.NonPublic);
+				if (object.ReferenceEquals(_removedField, null))
+				{
+					N.ULog.Warn(Tag, "OrdealWatch: OrdealManager._removedOrdeals not found, update check off");
+				}
+			}
+			if (object.ReferenceEquals(_removedField, null))
+			{
+				return;
+			}
+			System.Collections.ICollection l = _removedField.GetValue(om) as System.Collections.ICollection;
+			if (l == null || l.Count == 0)
+			{
+				_pendingSince = -1f;
+				return;
+			}
+			if (_pendingSince < 0f)
+			{
+				_pendingSince = now;
+			}
+			else if (now - _pendingSince >= PendingSec)
+			{
+				_pendingReported = true;
+				Line(true, "OrdealWatch: OrdealManager.OnFixedUpdate does not finish (" + l.Count + " ended ordeal(s) pending " + Mathf.RoundToInt(now - _pendingSince) + " s of game time): OrdealManager.OnFixedUpdate or an earlier GameManager.FixedUpdate step throws on every step, see Player.log; owners OrdealCreatureModel.OnFixedUpdate " + Owners(typeof(OrdealCreatureModel), "OnFixedUpdate", Type.EmptyTypes) + ", OrdealManager.OnFixedUpdate " + Owners(typeof(OrdealManager), "OnFixedUpdate", Type.EmptyTypes) + ". Nothing changed.");
+			}
+		}
+
+		private static string StackHead(string stack, int lines)
+		{
+			if (string.IsNullOrEmpty(stack))
+			{
+				return "?";
+			}
+			string[] parts = stack.Split('\n');
+			List<string> head = new List<string>();
+			for (int i = 0; i < parts.Length && head.Count < lines; i++)
+			{
+				string s = parts[i].Trim();
+				if (s.Length > 0)
+				{
+					head.Add(s);
+				}
+			}
+			return string.Join(" | ", head.ToArray());
+		}
+
 		private static string AssemblyName(Type t)
 		{
 			return t.Assembly.GetName().Name;
@@ -4086,9 +4476,22 @@ namespace PerfPack
 
 		private static string Owners(Type action)
 		{
+			return Owners(action, "Execute", Type.EmptyTypes);
+		}
+
+		// args null: by name only (a single overload).
+		private static string Owners(Type t, string name, Type[] args)
+		{
 			try
 			{
-				MethodInfo ex = action.GetMethod("Execute", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
+				const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+				MethodInfo ex = object.ReferenceEquals(t, null) ? null : (object.ReferenceEquals(args, null) ? t.GetMethod(name, all) : t.GetMethod(name, all, null, args, null));
+				// Harmony keys patches by the declaring type's MethodInfo; one reflected from a subclass is another object on Mono.
+				if (!object.ReferenceEquals(ex, null) && !object.ReferenceEquals(ex.DeclaringType, t))
+				{
+					Type d = ex.DeclaringType;
+					ex = object.ReferenceEquals(args, null) ? d.GetMethod(name, all | BindingFlags.DeclaredOnly) : d.GetMethod(name, all | BindingFlags.DeclaredOnly, null, args, null);
+				}
 				Patches p = object.ReferenceEquals(ex, null) ? null : _harmony.IsPatched(ex);
 				if (p == null)
 				{
@@ -6204,6 +6607,7 @@ namespace PerfPack
 	{
 		private const string Tag = "PerfPack";
 		private static N.Flag _flag;
+		internal static N.Flag Combat;
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		internal static int Install(HarmonyInstance harmony, N.Flag flag)
@@ -6229,10 +6633,21 @@ namespace PerfPack
 				return;
 			}
 			Spine.Unity.SkeletonRenderer r = __instance.spineRenderer;
-			if (r != null && r.optimizeLevel >= 2 && r.optimizeLevel < 5)
+			if (r != null && r.optimizeLevel >= 2 && r.optimizeLevel < 5 && !InCombat(__instance.model))
 			{
 				r.optimizeLevel++;
 			}
+		}
+
+		// P8 (agent not drawn while suppressing an ordeal): a fighting agent keeps the game's own animation quality.
+		private static bool InCombat(AgentModel m)
+		{
+			if (Combat == null || !Combat.On || m == null)
+			{
+				return false;
+			}
+			AgentAIState s = m.GetState();
+			return m.IsAttackState() || s == AgentAIState.SUPPRESS_CREATURE || s == AgentAIState.SUPPRESS_WORKER || s == AgentAIState.SUPPRESS_OBJECT;
 		}
 	}
 
@@ -7158,6 +7573,27 @@ namespace PerfPack
 			float w = h * 0.5f;
 			Vector3 center = b.center;
 
+			// The bake runs before this frame's skeleton LateUpdate: face sprites already follow the bones, while the mesh with
+			// head and hair can still be the one of an earlier pose (optimizeLevel). Rebuild it from the current bones first.
+			Spine.Unity.SkeletonRenderer[] skeletons = it.Unit.GetComponentsInChildren<Spine.Unity.SkeletonRenderer>(false);
+			for (int i = 0; i < skeletons.Length; i++)
+			{
+				Spine.Unity.SkeletonRenderer s = skeletons[i];
+				if (s.enabled && s.valid)
+				{
+					int level = s.optimizeLevel;
+					s.optimizeLevel = 0;
+					try
+					{
+						s.LateUpdate();
+					}
+					finally
+					{
+						s.optimizeLevel = level;
+					}
+				}
+			}
+
 			int[] layers = new int[all.Length];
 			for (int i = 0; i < all.Length; i++)
 			{
@@ -7369,6 +7805,10 @@ namespace PerfPack
 		// A promotion calls this once with no per-frame refresh after it, so a changed ace state always passes.
 		public static bool Prefix(AgentUnitUI __instance, AgentModel model)
 		{
+			if (model == null)
+			{
+				return true;
+			}
 			float now = Time.unscaledTime;
 			float next;
 			bool ace;

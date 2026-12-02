@@ -1,6 +1,6 @@
 # Configuration reference
 
-This file lists every option shown in the NailUI panel (F10), generated from `assets/Localization/en/NailUI.xml` and the `Bind*` calls in the sources. The panel has 260 options.
+This file lists every option shown in the NailUI panel (F10), generated from `assets/Localization/en/NailUI.xml` and the `Bind*` calls in the sources. The panel has 273 options.
 
 Options are stored in `NailOptimization.cfg.txt` as `Key=value`. Flags use `true`/`false`. A file edited outside the game is applied live after `Config.WatchSeconds` (default 10 s). Options marked **Restart: yes** apply after a game restart.
 
@@ -15,11 +15,12 @@ Options in the Interface, Experimental and Debug sections are shown at the botto
 | Key | Default | Restart | Description |
 |---|---|---|---|
 | `Display.Resolution` | `0` | no | **Screen resolution**. Click to cycle 16:9 resolutions. Takes effect after Apply. Range 0..99999999. Choice list. |
-| `Display.WindowMode` | `current game setting` | no | **Window mode**. Fullscreen, borderless (instant alt-tab, resolution ignored) or window. Range 0..2. Choice list. |
+| `Display.WindowMode` | `0` | no | **Window mode**. Fullscreen, borderless (instant alt-tab, resolution ignored) or window. Range 0..2. Choice list. |
 | `Display.VSync` | `current game setting` | no | **V-sync**. Frames wait for the monitor. Off: a bit more FPS below the refresh rate, tearing possible. |
 | `Display.FpsCap` | `0` | no | **FPS limit**. Most frames per second. 0 = no limit. Ignored with V-sync. Range 0..300. |
 | `Display.FpsSmooth` | `false` | no | **Smooth motion (50/25 FPS)**. Holds 50 FPS, one game tick per frame; drops to 25 when the game cannot keep up. Replaces the FPS limit. |
 | `Display.TextureQuality` | `current game setting` | no | **Texture quality**. Lower saves video memory; little FPS change. Range 0..2. Choice list. |
+| `PerfPack.ClerkCount` | `0` | no | **Clerks per department**. Standard: as in the game. Reduced: half (rounded up). Minimal: 1 clerk per department. Fewer clerks give more FPS on large facilities, but mechanics that use clerks (department penalties, ordeals, abnormalities that target clerks, clerk missions) get fewer of them. Applied from the next day. Range 0..2. Choice list. |
 
 ### Game start
 
@@ -124,6 +125,7 @@ Options in the Interface, Experimental and Debug sections are shown at the botto
 | `PerfPack.OrdealUiHideZoom` | `14` | no | **Hide ordeal unit bars from zoom**. From this camera size, bars and names of ordeal units are hidden when 20 or more are out. 0 = never. Range 0..60. |
 | `PerfPack.CameraCache` | `true` | yes | **Main camera cache**. The main camera is found once per frame. |
 | `PerfPack.CameraRange` | `true` | yes | **Camera zoom range read once**. The camera reads its zoom range once instead of rebuilding the list of open departments several times per frame. |
+| `PerfPack.AnimLodCombat` | `true` | no | **Full animation in combat**. With AgentAnimLod: an agent that attacks or suppresses keeps the game's own animation quality. |
 
 ### Fewer garbage collections
 
@@ -176,6 +178,11 @@ Options in the Interface, Experimental and Debug sections are shown at the botto
 |---|---|---|---|
 | `DamageEffectThrottle.MaxPopupsPerFrame` | `6` | no | **Damage popups per frame**. Most damage popups in one frame. Range 1..50. |
 | `DamageEffectThrottle.MaxPopupsPerSecond` | `60` | no | **Damage popups per second**. Most damage popups per second. Range 1..500. |
+| `DamageEffectThrottle.MergePopups` | `true` | no | **Merge damage popups** (config file only). Hits on one unit of the same damage type within the merge window add up in one popup instead of a new popup per hit (same totals). |
+| `DamageEffectThrottle.MergeWindow` | `1` | no | **Merge window** (config file only). Seconds of real time after a popup appears during which later hits are added to it. Range 0.1..2. |
+| `DamageEffectThrottle.StackPopups` | `true` | no | **Stack damage popups** (config file only). A new popup that would cover a living popup moves up one row so numbers do not overlap. Works only with MergePopups on. |
+| `DamageEffectThrottle.StackRows` | `6` | no | **Popup rows** (config file only). Rows a popup may move up to; hits over the popup budget are queued and shown a few frames later. Range 1..8. |
+| `DamageEffectThrottle.StackStep` | `0.5` | no | **Popup row height** (config file only). Row height and overlap width as a share of the popup number box; smaller packs rows closer. Range 0.3..1. |
 
 ### Object pools
 
@@ -216,6 +223,8 @@ Options in the Interface, Experimental and Debug sections are shown at the botto
 | `SaveGuard.SafeLoad` | `false` | yes | **Load without removed mods**. Data of removed mods is taken out on load, so the rest of the save loads. The original stays in SaveStash; the data returns with the mod. Needs the save guard. |
 | `SaveGuard.Backups` | `3` | no | **Backups per save file**. Copies of each save file kept in SaveBackups. 0 = none. A copy made after a sudden loss of data is never deleted. Range 0..20. |
 | `FastFix.UnknownEquipCount` | `true` | yes | **Save load: ignore equipment no mod defines**. A mod that grants equipment no mod defines gets nothing instead of an error that stops the save load (Sephirah data). |
+| `PerfPack.OrdealWatch` | `true` | no | **Ordeal watch**. An ordeal creature left at 0 HP without dying for 10 s of game time gets the game's own suppression call once; the result goes to Logs/NailReport.txt. An active ordeal with no living creature, or an ordeal update that stops finishing, is noted there too. |
+| `PerfPack.WorkWatch` | `true` | no | **Stuck work watch**. An agent sent to work that neither works nor moves for 120 s of game time is noted in the log and Logs/NailReport.txt with the mods that patch the work start. Nothing is changed. |
 
 ### Patch guard
 
@@ -237,7 +246,7 @@ Options in the Interface, Experimental and Debug sections are shown at the botto
 | `FastFix.OrdealReset` | `true` | yes | **Ordeal does not carry over to the next day**. An ordeal still running when the day ends (retry, return to title) no longer continues in the next day. |
 | `FastFix.ExpandOnce` | `true` | yes | **Department expanded twice in one day**. Cancel pressed after confirming a department expansion no longer lets the same expansion be confirmed again. |
 | `FastFix.SelectClick` | `true` | yes | **Clicks taken for a drag**. A click that moved the mouse a little still selects or gives the move order instead of being taken for a drag. A drag cut off by switching windows no longer blocks later clicks. |
-| `FastFix.AgentHoverJitter` | `true` | yes | **Agent plate flicker on hover**. The agent name plate no longer flickers when the mouse is over an agent and the enlarged plate covers the cursor. |
+| `FastFix.AgentHoverJitter` | `true` | yes | **Agent plate and info window flicker on hover**. The agent name plate and the agent info window no longer flicker when the mouse is over an agent and the enlarged plate or the window opened by the hover covers the cursor. |
 | `FastFix.CameraDrag` | `true` | yes | **Map drag freezes during camera shake**. Dragging the map with the right or middle mouse button keeps following the mouse while the camera shakes from hits, instead of freezing and jumping. |
 | `FastFix.BlackSwanReflect` | `true` | yes | **Black Swan reflection**. Black Swan no longer reflects damage to herself endlessly (a stack overflow). |
 | `FastFix.FixerWhiteReflect` | `true` | yes | **White fixer reflection**. The White fixer no longer reflects damage endlessly while praying (a game freeze). |
@@ -254,6 +263,8 @@ Options in the Interface, Experimental and Debug sections are shown at the botto
 | `FastFix.IronMaidenExit` | `true` | yes | **We Can Change Anything: agent invisible after work**. An agent who leaves We Can Change Anything alive is visible again and is no longer killed at the end of the day; the machine closes as after a death. |
 | `FastFix.CensoredVictimRelease` | `true` | yes | **CENSORED: sacrifice stays out of control**. The employee chosen as CENSORED's sacrifice gets control back when CENSORED escapes before he arrives, instead of standing out of control until the day ends. |
 | `FastFix.CorpseSelectRing` | `true` | yes | **Selection ring on a corpse**. An agent who dies while selected no longer keeps the selection ring under the body. |
+| `FastFix.AgentSlotFilterNull` | `true` | yes | **Work window slot error**. Switching departments in the work window no longer logs an error from an agent slot shown before its agent is set (a game error the game hid; other mods' patches on the slot make it visible). Same display. |
+| `FastFix.LetterboxUiScale` | `true` | no | **Interface on non-16:9 displays**. 16:10, 4:3 and 21:9 screens: the interface of letterboxed screens (title, preparation, work day, story, department expansion) is scaled to fit inside the black bars instead of cutting off panels and labels at the edges. No change at 16:9. |
 
 ### Rule fixes (change the game)
 
@@ -344,6 +355,11 @@ Options in the Interface, Experimental and Debug sections are shown at the botto
 | `FastFix.PeiPeiLogWrite` | `true` | yes | **PeiPeiEGO: stun log writes**. Its stun no longer writes a Desktop/LOG file every tick; without that folder the write threw and the stun never applied. Needs 12Harmony. |
 | `FastFix.FengYunMoveLoop` | `true` | yes | **FengYun weapon: knock-back freeze**. A knock-back on a unit that stands on no node or edge no longer freezes the game. Needs 12Harmony. |
 | `FastFix.HengMingAttack` | `true` | yes | **HengMing weapons: attack error**. An attack with a HengMing weapon (FengYun) no longer throws an error after the weapon has done its work. |
+| `FastFix.BlackForestFix` | `true` | yes | **Black Forest Plan EGO**. Each shot of its weapons no longer leaves its picture in memory (RAM grew until the game froze); its flames no longer throw when their target, hallway or wielder is gone; its burn no longer throws on targets marked by Small Bird; the Small Bird set shield is refreshed instead of being made again on every hit. Requires mod: Black_Forest. |
+| `FastFix.ElysiaSuppressChild` | `true` | yes | **Elysia: suppress window of children**. Clicking an escaped child creature (without its own observation data) no longer throws in the mod's risk level label of the suppress window; the window keeps the game's label. Requires mod: Elysia RiskLevel. |
+| `FastFix.PinelShellEnable` | `true` | yes | **Pinel Luti: Shell Trumpet animation**. The escape animation of The Shell Trumpet no longer throws when it is created at the start of each day. Requires mod: Pinel Luti's Creature. |
+| `FastFix.ReddenedBuddyTarget` | `true` | yes | **Reddened Buddy stands still**. Wonderlab: escaped Reddened Buddy no longer stands still while another abnormality or a unit it cannot attack shares its hallway; it attacks agents there or roams. Requires mod: DrowndSister_MOD. |
+| `FastFix.RiskPortraitParts` | `true` | yes | **Risk label on department portraits**. FEW, HSLEB (Souls Pawn Shop), Elysia RiskLevel: a department panel portrait whose abnormality or risk label parts are missing no longer throws in the mod's risk label update; the portrait keeps the game's label. Requires mod: FEW RiskLevel, HSLEB RiskLevel, Elysia RiskLevel. |
 
 ### Errors of any mod
 
@@ -363,6 +379,7 @@ Options in the Interface, Experimental and Debug sections are shown at the botto
 | `FastFix.Hint12Harmony` | `true` | no | **12Harmony hint on the title**. Once on the title screen: lists the fixes that are off because 12Harmony is not loaded. Switched off after it was shown. |
 | `FastFix.StageEndGuard` | `true` | yes | **Day end guard**. A creature that throws at the end of the day (for example Invalidum with an escaped creature outside the hallways) no longer stops the day end: the result screen still opens and the error is logged once. |
 | `FastFix.StartTooltip` | `true` | no | **Tooltip at the start of the day**. A tooltip shown at day start is closed. |
+| `FastFix.AgentAnimDuplicate` | `true` | yes | **Duplicate agent animation folders**. Two mods with an AgentAnimation folder of the same name (a mod and its copy or rework) no longer stop all agent animations from loading: the first folder is used, the other is logged. Before, special EGO weapons kept the old animation and did not attack, and dead agents could stay standing. Loads 12Harmony only when such a pair exists. |
 
 ### Module
 
@@ -438,6 +455,7 @@ Options in the Interface, Experimental and Debug sections are shown at the botto
 | `PerfPack.QuietLog` | `true` | yes | **Quiet log**. Ordinary log lines are not written; warnings and errors stay. |
 | `LogViewer.AdvancedLog` | `false` | yes | **Advanced log**. Own log in the Logs folder instead of Log.txt, with a column of warnings, errors and mod file problems. Needs the log window. |
 | `EffectPool.ParticleDump` | `false` | no | **Dump particle prefabs**. Writes the components of hit particle prefabs to the log once. |
+| `FastFix.ExpandCgWatch` | `true` | no | **Expansion screen portrait log**. Department expansion screen: when a Sephirah's portrait is not shown, the log says why (core suppression pending is the game's own rule) and which mods patch the portrait. Nothing is changed. |
 
 ### Interface debugging
 

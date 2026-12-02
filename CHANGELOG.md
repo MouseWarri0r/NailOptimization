@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.9-beta - 2026-12-02
+
+New clerk count and drop-down settings, fitting the interface on non-16:9 screens, a Black Forest Plan leak and lag fix, the duplicate agent animation fix and more mod fixes; mod fixes that need 12Harmony now install when another mod loads it. FastFix 1.86, PerfPack 1.79, NailUI 1.21, DamageEffectThrottle 1.7, EffectPool 1.4, LoadGuardH1; the other modules are unchanged.
+
+- NailUI 1.19-1.21: `PerfPack.ClerkCount` (General > Display): Standard, Reduced (half) or Minimal (1 per department), from the next day. Choice options open a drop-down list. `Display.WindowMode` defaults to fullscreen for new configs and is applied at start even with the default resolution. en/ru text for options that had none.
+- FastFix 1.85-1.86: `LetterboxUiScale` (on): on 16:10, 4:3 and 21:9 screens the interface of letterboxed screens (title, preparation, work day, story, department expansion) is fitted inside the black bars instead of being cut off. 1.83-1.84: `AgentHoverJitter` also stops the agent info window flicker on hover (vanilla bug). 1.82: `AgentSlotFilterNull` (work window slot error).
+- Mod fixes (FastFix 1.78-1.82, EffectPool 1.4): `BlackForestFix` (Black Forest Plan: per-shot texture leak, FireBird image re-reads, flames in the physics step, shield effect per hit, burn/fire errors, tiny damage numbers), `AgentAnimDuplicate` (duplicate AgentAnimation folders dropped all special-weapon animations; needs 12Harmony), `FourFoolsSelect` now installs, `RiskPortraitParts` (FEW, HSLEB, Elysia RiskLevel), `ElysiaSuppressChild`, `PinelShellEnable`, `ReddenedBuddyTarget`. Fixes that need 12Harmony install when another mod loads it after Nail started (10 fixes skipped in 0.9.8).
+- PerfPack 1.76-1.79: `OrdealWatch`, `WorkWatch` (log and Logs/NailReport.txt), `AnimLodCombat`, CanvasCull keeps the Silent Orchestra canvas, ClerkImpostor rebuilds the skeleton before baking, `ClerkCount`.
+- DamageEffectThrottle 1.2-1.7: damage popups on one unit merge within 1 s, stack in up to 6 rows and over-budget hits are queued (config file only: `MergePopups`, `MergeWindow`, `StackPopups`, `StackRows`, `StackStep`).
+- FastFix `ExpandCgWatch`: the log says why a Sephirah portrait is missing on the expansion screen. LoadGuardH1: no frame in traces of mods that patch a missing method.
+
 ## 0.9.8-beta - 2026-11-25
 
 Protection against hidden or stuck characters, three community-mod fixes and a safer deferred patch build. Includes the 0.9.7.1 hotfix. PerfPack 1.75, FastFix 1.77, LoadGuard 1.16 with LoadGuardH1, NailUI 1.17; the other modules are unchanged.

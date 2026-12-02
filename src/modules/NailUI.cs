@@ -50,7 +50,7 @@ namespace NailUI
 		{
 			get
 			{
-				return "1.17";
+				return "1.21";
 			}
 		}
 
@@ -196,6 +196,7 @@ namespace NailUI
 		internal const string ResolutionKey = "Display.Resolution";
 		internal const string QualityKey = "Display.TextureQuality";
 		internal const string ModeKey = "Display.WindowMode";
+		internal const string ClerkKey = "PerfPack.ClerkCount";
 		private const int ModeFullscreen = 0;
 		private const int ModeBorderless = 1;
 		private const int GwlStyle = -16;
@@ -282,7 +283,7 @@ namespace NailUI
 		internal static void Bind()
 		{
 			_resolution = N.Config.BindInt(ResolutionKey, 0, 0, 99999999, 1, "Screen resolution as width * 10000 + height, 0 = keep the game's own.");
-			_mode = N.Config.BindInt(ModeKey, Screen.fullScreen ? ModeFullscreen : 2, 0, 2, 1, "Window mode: 0 fullscreen, 1 borderless fullscreen, 2 window.");
+			_mode = N.Config.BindInt(ModeKey, ModeFullscreen, 0, 2, 1, "Window mode: 0 fullscreen, 1 borderless fullscreen, 2 window.");
 			_vsync = N.Config.BindFlag("Display.VSync", QualitySettings.vSyncCount > 0, "Frames wait for the monitor refresh. Off: frames are shown as soon as they are ready; tearing is possible.");
 			_cap = N.Config.BindInt("Display.FpsCap", 0, 0, 300, 10, "Most frames per second, 0 = no limit. Has no effect while V-sync is on.");
 			_smooth = N.Config.BindFlag("Display.FpsSmooth", false, "Even motion: 50 FPS (one game tick per frame) while the game keeps up, 25 when it cannot. Replaces the FPS limit; no effect with V-sync.");
@@ -321,7 +322,7 @@ namespace NailUI
 
 		internal static int NextChoice(string key, int value)
 		{
-			if (key == QualityKey || key == ModeKey)
+			if (key == QualityKey || key == ModeKey || key == ClerkKey)
 			{
 				return value >= 2 ? 0 : value + 1;
 			}
@@ -334,6 +335,21 @@ namespace NailUI
 			return list[i < 0 || i >= list.Count - 1 ? 0 : i + 1];
 		}
 
+		// All values of a choice row in display order (ChoiceDrop), same sets as NextChoice.
+		internal static void Choices(string key, List<int> into)
+		{
+			int n = key == FpsCounter.Key ? 4 : (key == QualityKey || key == ModeKey || key == ClerkKey ? 3 : 0);
+			if (n > 0)
+			{
+				for (int i = 0; i < n; i++)
+				{
+					into.Add(i);
+				}
+				return;
+			}
+			into.AddRange(Resolutions());
+		}
+
 		internal static string ChoiceText(string key, int value)
 		{
 			if (key == QualityKey)
@@ -343,6 +359,10 @@ namespace NailUI
 			if (key == ModeKey)
 			{
 				return value <= 0 ? Gui.Str("ModeFullscreen", "Fullscreen") : (value == 1 ? Gui.Str("ModeBorderless", "Borderless fullscreen") : Gui.Str("ModeWindow", "Window"));
+			}
+			if (key == ClerkKey)
+			{
+				return value <= 0 ? Gui.Str("ClerkStandard", "Standard") : (value == 1 ? Gui.Str("ClerkReduced", "Reduced") : Gui.Str("ClerkMinimal", "Minimal"));
 			}
 			if (key == FpsCounter.Key)
 			{
@@ -422,7 +442,8 @@ namespace NailUI
 			if (!_started)
 			{
 				size = valid && Code(Screen.width, Screen.height) != _resolution.Value;
-				mode = borderless || (valid && Screen.fullScreen != (_mode.Value == ModeFullscreen));
+				// Task 099 23d: the mode is applied at start also with Resolution=0 (vanilla FixInvalidResolution can leave a window).
+				mode = borderless || Screen.fullScreen != (_mode.Value == ModeFullscreen);
 			}
 			if (borderless)
 			{
@@ -443,6 +464,12 @@ namespace NailUI
 				int width = valid ? _resolution.Value / 10000 : Screen.width;
 				int height = valid ? _resolution.Value % 10000 : Screen.height;
 				bool full = mode ? _mode.Value == ModeFullscreen : Screen.fullScreen;
+				if (!valid && full && !Screen.fullScreen)
+				{
+					// From a window to fullscreen with no resolution option: the monitor's own mode, not the window size.
+					width = Screen.currentResolution.width;
+					height = Screen.currentResolution.height;
+				}
 				Screen.SetResolution(width, height, full);
 				N.ULog.Info("nailui", "display: " + width + "x" + height + " fullscreen=" + full);
 			}
@@ -1687,8 +1714,7 @@ namespace NailUI
 		{
 			try
 			{
-				D.StageI(DisplayOptions.NextChoice(D.Info.Key, D.CurI()));
-				Refresh();
+				ChoiceDrop.Open(this, Tog == null ? null : (RectTransform)Tog.transform, Gui.RootRt);
 			}
 			catch (Exception e)
 			{
@@ -2903,7 +2929,7 @@ namespace NailUI
 				}
 				else
 				{
-					sb.Append(string.Format(ru ? "\u0420\u0435\u0448\u0435\u043d\u0438\u0435: \u0432\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u043e\u043f\u0446\u0438\u044e \"{0}\" \u0432 \u0440\u0430\u0437\u0434\u0435\u043b\u0435 \u0438\u0441\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0439 \u043c\u043e\u0434\u043e\u0432 \u0438 \u043f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u0435 \u0438\u0433\u0440\u0443." : "Fix: turn on the option \"{0}\" in Mod fixes, then restart the game.", Name(d, "FastFix.CovarianceHandlers")));
+					sb.Append(string.Format(ru ? "12Harmony.dll \u0435\u0441\u0442\u044c \u0432 Managed, \u043d\u043e \u0432 \u044d\u0442\u043e\u0439 \u0441\u0435\u0441\u0441\u0438\u0438 \u0435\u0433\u043e \u043d\u0435 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u043b \u043d\u0438 \u043e\u0434\u0438\u043d \u043c\u043e\u0434. \u0420\u0435\u0448\u0435\u043d\u0438\u0435: \u0432\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u043e\u043f\u0446\u0438\u0438 \"{0}\" \u0438 \"{1}\" \u0432 \u0440\u0430\u0437\u0434\u0435\u043b\u0435 \u0438\u0441\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0439 \u043c\u043e\u0434\u043e\u0432 (\u0442\u043e\u0433\u0434\u0430 NailOptimization \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442 12Harmony \u0441\u0430\u043c) \u0438 \u043f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u0435 \u0438\u0433\u0440\u0443." : "12Harmony.dll is in Managed, but no mod loaded it in this session. Fix: turn on the options \"{0}\" and \"{1}\" in Mod fixes (NailOptimization then loads 12Harmony itself), then restart the game.", Name(d, "FastFix.Covariance"), Name(d, "FastFix.CovarianceHandlers")));
 				}
 				sb.Append("\n").Append(ru ? "\u042d\u0442\u043e \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435 \u043f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0435\u0442\u0441\u044f \u043e\u0434\u0438\u043d \u0440\u0430\u0437." : "This message is shown once.");
 				return AlertBox.Show(ru ? "12Harmony \u043d\u0435 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d" : "12Harmony is not loaded", sb.ToString());
@@ -2923,6 +2949,172 @@ namespace NailUI
 				return o.Name;
 			}
 			return key;
+		}
+	}
+
+	// Drop-down list for control="choice" rows (task 099 23m): a click on the value opens all values under it (above it when
+	// there is no room), a click on one picks it, a click elsewhere or Escape closes. Longer lists scroll with the wheel.
+	// Lives on the panel root as the last child, so no pane mask clips it; destroyed with the root (Teardown -> Reset).
+	internal static class ChoiceDrop
+	{
+		private const float ItemH = 28f;
+		private const int MaxVisible = 12;
+		private static readonly List<int> Values = new List<int>();
+		private static Row _row;
+		private static RectTransform _blocker;
+		private static RectTransform _content;
+		private static float _maxOffset;
+
+		internal static bool IsOpen
+		{
+			get { return _row != null; }
+		}
+
+		internal static void Open(Row row, RectTransform anchor, RectTransform root)
+		{
+			Close();
+			if (row == null || anchor == null || root == null)
+			{
+				return;
+			}
+			Values.Clear();
+			DisplayOptions.Choices(row.D.Info.Key, Values);
+			if (Values.Count == 0)
+			{
+				return;
+			}
+			_row = row;
+			int cur = row.D.CurI();
+			_blocker = Mk.Rt("ChoiceDrop", root);
+			Mk.Stretch(_blocker, 0f, 0f, 0f, 0f);
+			Image shade = _blocker.gameObject.AddComponent<Image>();
+			shade.color = new Color(0f, 0f, 0f, 0.01f);
+			Button closeBtn = _blocker.gameObject.AddComponent<Button>();
+			closeBtn.transition = Selectable.Transition.None;
+			closeBtn.onClick.AddListener(new UnityAction(Close));
+
+			Vector3[] c = new Vector3[4];
+			anchor.GetWorldCorners(c);
+			Rect rr = root.rect;
+			Vector2 tl = root.InverseTransformPoint(c[1]);
+			Vector2 br = root.InverseTransformPoint(c[3]);
+			float x = tl.x - rr.xMin;
+			float top = rr.yMax - tl.y;
+			float bottom = rr.yMax - br.y;
+			float w = Mathf.Max(br.x - tl.x, 160f);
+			int shown = Mathf.Min(Values.Count, MaxVisible);
+			float h = shown * ItemH + 4f;
+			float y = bottom;
+			if (y + h > rr.height && top - h >= 0f)
+			{
+				y = top - h;
+			}
+			if (x + w > rr.width)
+			{
+				x = Mathf.Max(0f, rr.width - w);
+			}
+
+			RectTransform list = Mk.Box(_blocker, "List", Theme.Teal, Theme.Solid, 2f, true);
+			Mk.Px(list, x, y, w, h);
+			RectTransform view = Mk.Rt("View", list);
+			Mk.Stretch(view, 2f, 2f, 2f, 2f);
+			view.gameObject.AddComponent<RectMask2D>();
+			_content = Mk.Rt("Content", view);
+			Mk.Px(_content, 0f, 0f, w - 4f, Values.Count * ItemH);
+			_maxOffset = Mathf.Max(0f, (Values.Count - shown) * ItemH);
+			int sel = 0;
+			for (int i = 0; i < Values.Count; i++)
+			{
+				int v = Values[i];
+				bool isCur = v == cur;
+				if (isCur)
+				{
+					sel = i;
+				}
+				RectTransform item = Mk.Rt("Item" + i, _content);
+				Mk.Px(item, 0f, i * ItemH, w - 4f, ItemH);
+				Image bg = item.gameObject.AddComponent<Image>();
+				RectTransform lr = Mk.Rt("Label", item);
+				Mk.Stretch(lr, 8f, 0f, 8f, 0f);
+				Text t = Mk.Txt(lr, DisplayOptions.ChoiceText(row.D.Info.Key, v), Theme.ValueFont, isCur ? Theme.Yellow : Theme.Text, TextAnchor.MiddleLeft);
+				Mk.Fit(t, 10);
+				Button b = item.gameObject.AddComponent<Button>();
+				Mk.Tint(b, bg, Theme.Solid, Theme.TealDark, Theme.Teal, Theme.Solid);
+				int captured = v;
+				b.onClick.AddListener(delegate { Pick(captured); });
+			}
+			ScrollTo(sel * ItemH - (shown / 2) * ItemH);
+		}
+
+		private static void Pick(int v)
+		{
+			Row r = _row;
+			Close();
+			try
+			{
+				if (r != null)
+				{
+					r.D.StageI(v);
+					r.Refresh();
+				}
+			}
+			catch (Exception e)
+			{
+				Gui.Err("choice", e);
+			}
+		}
+
+		private static void ScrollTo(float offset)
+		{
+			if (_content == null)
+			{
+				return;
+			}
+			Vector2 p = _content.anchoredPosition;
+			p.y = Mathf.Clamp(offset, 0f, _maxOffset);
+			_content.anchoredPosition = p;
+		}
+
+		// Called from Gui.Tick while the panel is open; true = the frame belongs to the list (no pane scroll, no panel close).
+		internal static bool Tick()
+		{
+			if (_row == null)
+			{
+				return false;
+			}
+			if (_blocker == null)
+			{
+				Reset();
+				return false;
+			}
+			if (Input.GetKeyDown(KeyCode.Escape))
+			{
+				Close();
+				return true;
+			}
+			float wheel = Input.mouseScrollDelta.y;
+			if (wheel != 0f && _content != null)
+			{
+				ScrollTo(_content.anchoredPosition.y - wheel * ItemH);
+			}
+			return true;
+		}
+
+		internal static void Close()
+		{
+			if (_blocker != null)
+			{
+				UnityEngine.Object.Destroy(_blocker.gameObject);
+			}
+			Reset();
+		}
+
+		internal static void Reset()
+		{
+			_row = null;
+			_blocker = null;
+			_content = null;
+			_maxOffset = 0f;
 		}
 	}
 
@@ -2947,6 +3139,10 @@ namespace NailUI
 
 		private static GameObject _root;
 		private static RectTransform _rootRt;
+		internal static RectTransform RootRt
+		{
+			get { return _rootRt; }
+		}
 		private static RectTransform _panelRt;
 		private static Pane _left;
 		private static Pane _right;
@@ -3508,6 +3704,7 @@ namespace NailUI
 
 		private static void Close(string why)
 		{
+			ChoiceDrop.Close();
 			int pend = PendingCount();
 			_open = false;
 			_typing = false;
@@ -3549,6 +3746,7 @@ namespace NailUI
 			_root = null;
 			_rootRt = null;
 			_panelRt = null;
+			ChoiceDrop.Reset();
 			_left = null;
 			_right = null;
 			_search = null;
@@ -4591,6 +4789,10 @@ namespace NailUI
 					return;
 				}
 				if (_bindRow != null && ProcessBind())
+				{
+					return;
+				}
+				if (ChoiceDrop.Tick())
 				{
 					return;
 				}

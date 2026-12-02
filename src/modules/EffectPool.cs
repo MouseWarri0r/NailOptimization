@@ -52,7 +52,7 @@ namespace EffectPool
 		{
 			get
 			{
-				return "1.3";
+				return "1.4";
 			}
 		}
 
@@ -256,6 +256,8 @@ namespace EffectPool
 	{
 		public bool InnerActive, CountActive, TextEnabled;
 		public Vector2 CountPos, IconPos, IconOutPos, TextSize, InnerSize;
+		// Black Forest Plan scales Icon and DamageCount down on its recover popups; a reused popup would shrink again each time.
+		public Vector3 CountScale, IconScale, IconOutScale;
 		public Sprite TextSprite, InnerSprite;
 		public Color TextColor, InnerColor;
 		public string CountText, ContextText;
@@ -283,6 +285,7 @@ namespace EffectPool
 				s.CountActive = d.DamageCount.gameObject.activeSelf;
 				s.CountPos = d.DamageCount.rectTransform.anchoredPosition;
 				s.CountText = d.DamageCount.text;
+				s.CountScale = d.DamageCount.rectTransform.localScale;
 			}
 			if (d.DamageContext != null)
 			{
@@ -291,10 +294,12 @@ namespace EffectPool
 			if (d.Icon != null)
 			{
 				s.IconPos = d.Icon.rectTransform.anchoredPosition;
+				s.IconScale = d.Icon.rectTransform.localScale;
 			}
 			if (d.IconOut != null)
 			{
 				s.IconOutPos = d.IconOut.rectTransform.anchoredPosition;
+				s.IconOutScale = d.IconOut.rectTransform.localScale;
 			}
 			s.AnimatorCount = d.GetComponentsInChildren<Animator>(true).Length;
 			return s;
@@ -321,6 +326,7 @@ namespace EffectPool
 				d.DamageCount.gameObject.SetActive(CountActive);
 				d.DamageCount.rectTransform.anchoredPosition = CountPos;
 				d.DamageCount.text = CountText;
+				d.DamageCount.rectTransform.localScale = CountScale;
 			}
 			if (d.DamageContext != null)
 			{
@@ -329,10 +335,12 @@ namespace EffectPool
 			if (d.Icon != null)
 			{
 				d.Icon.rectTransform.anchoredPosition = IconPos;
+				d.Icon.rectTransform.localScale = IconScale;
 			}
 			if (d.IconOut != null)
 			{
 				d.IconOut.rectTransform.anchoredPosition = IconOutPos;
+				d.IconOut.rectTransform.localScale = IconOutScale;
 			}
 		}
 	}

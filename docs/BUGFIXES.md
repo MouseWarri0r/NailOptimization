@@ -27,6 +27,8 @@ All fixes belong to the FastFix module (plus a few in PerfPack and LoadGuard whe
 | `FastFix.BufDamageFactor` (off) | The same method dropped the damage factor of buffs. No vanilla buff uses it; some mod buffs do. | Mod buff factors are applied. Changes the balance of such mods, so it is off by default. |
 | `FastFix.SoundSequenceEmpty` | A sound sequence whose files were all missing threw (`SoundEffectPlayer.DeQueue` went on after closing the player). | The player closes, no error. |
 | `FastFix.BulletWindowNull` | `GlobalBulletManager.UpdateMaxBullet` used the bullet panel without the null check it made a line before. | Without a panel the count is updated and the panel is skipped. |
+| `FastFix.LetterboxUiScale` | On 16:10, 4:3 or 21:9 screens the interface of letterboxed screens (title, preparation, work day, story, department expansion) was laid out for the full screen and cut off at the edges. | The interface is fitted inside the black bars; no change at 16:9. |
+| `FastFix.AgentSlotFilterNull` | Switching departments in the work window throws in AgentSlot.SetFilter when other mods also patch it. | An empty or unavailable slot is filtered without the error. |
 
 ## Specific mods
 
@@ -110,6 +112,11 @@ Mod names are as shown in the mod list.
 | `FastFix.BaxiaObserve` | Baxia and Fuxi | A reset of observation data no longer empties their shared tables or throws. |
 | `FastFix.TiamatFix` | Tiamat | Stays in its own department after meltdown children (also repairs saves); only servants' works count; meltdown and lure errors no longer break overload or the lure timer. |
 | `FastFix.SignOfRosesTarget` | Sign of Roses | When the marked employee dies of something else, the rose no longer lowers a random abnormality counter every tick. |
+| `FastFix.BlackForestFix` | Black Forest Plan | Every shot loaded a texture that was never freed (about 0.5 GB per minute in a long fight); FireBird weapons re-read their images per shot; flames ran in the physics step; the shield set bonus recreated its effect and sound on every hit; burn and fire threw errors; damage numbers shrank after many heals. All fixed. |
+| `FastFix.ElysiaSuppressChild` | Elysia RiskLevel | Clicking an escaped child creature no longer throws in the risk label of the suppress window. |
+| `FastFix.PinelShellEnable` | Pinel Luti's Creature | The Shell Trumpet escape animation no longer throws when it is created at the start of each day. |
+| `FastFix.ReddenedBuddyTarget` | DrowndSister_MOD (WonderLab) | Reddened Buddy targets only hostile units it can attack after an escape, so it no longer stands still. |
+| `FastFix.RiskPortraitParts` | FEW, HSLEB (Souls Pawn Shop), Elysia RiskLevel | A department portrait with missing parts no longer throws in the risk label update. |
 
 ## Errors any mod can have
 
@@ -132,6 +139,7 @@ Mod names are as shown in the mod list.
 | `FastFix.LoopGuard` | A method of another mod (not a patch) threw the same error many times within 10 s. | If it returns nothing, it is skipped until the game closes and logged. Can turn off a feature of that mod. |
 | `LoadGuard.Enabled` | One broken xml or txt file of a mod stopped loading everything after it. | The file or entry is skipped, logged with mod and file name, and the rest loads. |
 | `SaveGuard.Enabled` | A save that could not be read completely (for example after a mod was removed) was overwritten by the incomplete version. | The save is backed up and not overwritten. |
+| `FastFix.AgentAnimDuplicate` | Two mods with an AgentAnimation folder of the same name made WorkerSpineAnimatorManager.Init stop, so the animations of all special weapons were lost (wrong Remake sprites, no attack animation, dead agents standing). | The first mod in the list keeps the folder; the log names both. Needs 12Harmony. |
 
 ## Patch guard
 

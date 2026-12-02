@@ -20,6 +20,9 @@
     <s id="ModeBorderless">Borderless fullscreen</s>
     <s id="ModeWindow">Window</s>
     <s id="QualityMiddle">Middle</s>
+    <s id="ClerkStandard">Standard</s>
+    <s id="ClerkReduced">Reduced</s>
+    <s id="ClerkMinimal">Minimal</s>
     <s id="QualityLow">Low</s>
     <s id="Search">Search...</s>
     <s id="Apply">Apply</s>
@@ -265,8 +268,8 @@
       <desc>A click that moved the mouse a little still selects or gives the move order instead of being taken for a drag. A drag cut off by switching windows no longer blocks later clicks.</desc>
     </option>
     <option key="FastFix.AgentHoverJitter" section="Bugfixes" group="Vanilla" order="61" restart="1">
-      <name>Agent plate flicker on hover</name>
-      <desc>The agent name plate no longer flickers when the mouse is over an agent and the enlarged plate covers the cursor.</desc>
+      <name>Agent plate and info window flicker on hover</name>
+      <desc>The agent name plate and the agent info window no longer flicker when the mouse is over an agent and the enlarged plate or the window opened by the hover covers the cursor.</desc>
     </option>
     <option key="FastFix.CameraDrag" section="Bugfixes" group="Vanilla" order="70" restart="1">
       <name>Map drag freezes during camera shake</name>
@@ -893,6 +896,10 @@
       <name>Clerks outside the view</name>
       <desc>Calm clerks out of view stop animating and drawing. Off while clerk pictures are on.</desc>
     </option>
+    <option key="PerfPack.ClerkCount" section="General" group="Display" order="70" control="choice">
+      <name>Clerks per department</name>
+      <desc>Standard: as in the game. Reduced: half (rounded up). Minimal: 1 clerk per department. Fewer clerks give more FPS on large facilities, but mechanics that use clerks (department penalties, ordeals, abnormalities that target clerks, clerk missions) get fewer of them. Applied from the next day.</desc>
+    </option>
     <option key="PerfPack.OrdealUiHideZoom" section="Performance" group="PerfRender" order="100">
       <name>Hide ordeal unit bars from zoom</name>
       <desc>From this camera size, bars and names of ordeal units are hidden when 20 or more are out. 0 = never.</desc>
@@ -1402,6 +1409,90 @@
     </option>
     <option key="FastFix.MoveStateTrace" section="Advanced" group="Config" order="900" hidden="1">
       <name>Trace of movable and day start state errors (removed)</name>
+    </option>
+    <option key="FastFix.AgentAnimDuplicate" section="ModFixes" group="ModFixGeneral" order="120" restart="1">
+      <name>Duplicate agent animation folders</name>
+      <desc>Two mods with an AgentAnimation folder of the same name (a mod and its copy or rework) no longer stop all agent animations from loading: the first folder is used, the other is logged. Before, special EGO weapons kept the old animation and did not attack, and dead agents could stay standing. Loads 12Harmony only when such a pair exists.</desc>
+    </option>
+    <option key="FastFix.AgentSlotFilterNull" section="Bugfixes" group="Vanilla" order="150" restart="1">
+      <name>Work window slot error</name>
+      <desc>Switching departments in the work window no longer logs an error from an agent slot shown before its agent is set (a game error the game hid; other mods' patches on the slot make it visible). Same display.</desc>
+    </option>
+    <option key="FastFix.DeadAgentSlotStats" section="Bugfixes" group="Vanilla" order="160" restart="1">
+      <name>Dead agents in work windows</name>
+      <desc>Work and suppression windows: a dead agent in the agent list shows 0 HP and 0 SP instead of the HP and SP its body kept. Display only.</desc>
+    </option>
+    <option key="FastFix.LetterboxUiScale" section="Bugfixes" group="Vanilla" order="170">
+      <name>Interface on non-16:9 displays</name>
+      <desc>16:10, 4:3 and 21:9 screens: the interface of letterboxed screens (title, preparation, work day, story, department expansion) is scaled to fit inside the black bars instead of cutting off panels and labels at the edges. No change at 16:9.</desc>
+    </option>
+    <option key="FastFix.BlackForestFix" section="ModFixes" group="ModFixList" order="570" restart="1" requires="Black_Forest">
+      <name>Black Forest Plan EGO</name>
+      <desc>Each shot of its weapons no longer leaves its picture in memory (RAM grew until the game froze); its flames no longer throw when their target, hallway or wielder is gone; its burn no longer throws on targets marked by Small Bird; the Small Bird set shield is refreshed instead of being made again on every hit.</desc>
+    </option>
+    <option key="FastFix.EgoReaderButtons" section="ModFixes" group="ModFixList" order="580" restart="1">
+      <name>EGO reader buttons</name>
+      <desc>EGO reader mods (ComEGO packs, Tiamat, Fairy Long Legs, Bamboo-hatted Kim and copies): opening an abnormality window no longer freezes for up to 1.5 s. EGO switch buttons go only to the abnormality the ComEGO entry was written for, not to a mod abnormality with the same id.</desc>
+    </option>
+    <option key="FastFix.ElysiaSuppressChild" section="ModFixes" group="ModFixList" order="590" restart="1" requires="Elysia RiskLevel">
+      <name>Elysia: suppress window of children</name>
+      <desc>Clicking an escaped child creature (without its own observation data) no longer throws in the mod's risk level label of the suppress window; the window keeps the game's label.</desc>
+    </option>
+    <option key="FastFix.IncubatorWitchTarget" section="ModFixes" group="ModFixList" order="600" restart="1" requires="Incubator">
+      <name>Incubator: witch targets</name>
+      <desc>Escaped witches no longer pick, keep or hit dead agents and clerks (a witch could swing at a body in place forever) and drop a target that left their room; they pick a living target in their room as the mod intends.</desc>
+    </option>
+    <option key="FastFix.PinelShellEnable" section="ModFixes" group="ModFixList" order="610" restart="1" requires="Pinel Luti's Creature">
+      <name>Pinel Luti: Shell Trumpet animation</name>
+      <desc>The escape animation of The Shell Trumpet no longer throws when it is created at the start of each day.</desc>
+    </option>
+    <option key="FastFix.ReddenedBuddyTarget" section="ModFixes" group="ModFixList" order="620" restart="1" requires="DrowndSister_MOD">
+      <name>Reddened Buddy stands still</name>
+      <desc>Wonderlab: escaped Reddened Buddy no longer stands still while another abnormality or a unit it cannot attack shares its hallway; it attacks agents there or roams.</desc>
+    </option>
+    <option key="FastFix.RiskPortraitParts" section="ModFixes" group="ModFixList" order="630" restart="1" requires="FEW RiskLevel;HSLEB RiskLevel;Elysia RiskLevel">
+      <name>Risk label on department portraits</name>
+      <desc>FEW, HSLEB (Souls Pawn Shop), Elysia RiskLevel: a department panel portrait whose abnormality or risk label parts are missing no longer throws in the mod's risk label update; the portrait keeps the game's label.</desc>
+    </option>
+    <option key="FastFix.ExpandCgWatch" section="Debug" group="Logging" order="50">
+      <name>Expansion screen portrait log</name>
+      <desc>Department expansion screen: when a Sephirah's portrait is not shown, the log says why (core suppression pending is the game's own rule) and which mods patch the portrait. Nothing is changed.</desc>
+    </option>
+    <option key="GameFix.BigBirdTrumpet" section="Bugfixes" group="Gameplay" order="40" restart="1">
+      <name>Big Bird and the second trumpet</name>
+      <desc>After Big Bird is suppressed, the second trumpet lets it out again only when the alarm has dropped below the second trumpet or risen higher. In the game its own escape keeps the trumpet up, so it can escape again and again.</desc>
+    </option>
+    <option key="LoadGuard.ArtWalk" section="Performance" group="PerfLoad" order="110" restart="1">
+      <name>Mod pictures: skip non-pictures</name>
+      <desc>Faster start: Wondering Fox, QiuNiu, Warma, Faraway Kingdom Branch and Wonderlab load every file of their folder as a picture; files that are not pictures (xml, txt, json, mp3) are no longer read and decoded.</desc>
+    </option>
+    <option key="LoadGuard.HarmonyCache" section="Performance" group="PerfLoad" order="120" restart="1">
+      <name>Harmony patch list cache</name>
+      <desc>Faster start: the patch list of each patched method is kept ready in memory instead of being decoded again for every new patch on it (about 2 s with many mods).</desc>
+    </option>
+    <option key="LoadGuard.HarmonyDefer" section="Performance" group="PerfLoad" order="130" restart="1">
+      <name>Harmony: one build per method</name>
+      <desc>Faster start: Harmony rebuilt the patched copy of a method for every new patch on it (up to 38 times with many mods); the copy is built once, at the first call or shortly after patching stops.</desc>
+    </option>
+    <option key="LoadGuard.ModId" section="Protection" group="Protection" order="90" restart="1">
+      <name>Keep mod ids in every language</name>
+      <desc>A mod whose Info/GlobalInfo.xml has an ID keeps it in every game language (BaseMod dropped it without an Info/en or Info/kr folder, and the mod then overwrote vanilla abnormalities and EGO with the same ids). Old saves: items and abnormalities saved while overwritten load as the vanilla ones.</desc>
+    </option>
+    <option key="PerfPack.AnimLodCombat" section="Performance" group="PerfRender" order="130">
+      <name>Full animation in combat</name>
+      <desc>With AgentAnimLod: an agent that attacks or suppresses keeps the game's own animation quality.</desc>
+    </option>
+    <option key="PerfPack.ModTexturesExperimental" section="Experimental" group="PerfPack" order="50" restart="1">
+      <name>One copy of large mod pictures</name>
+      <desc>EXPERIMENTAL. Large pictures that mods load themselves (corridor backgrounds and similar) keep one copy in memory instead of two once they stayed unchanged for a while. Mods that read these pictures may break.</desc>
+    </option>
+    <option key="PerfPack.OrdealWatch" section="Protection" group="Protection" order="100">
+      <name>Ordeal watch</name>
+      <desc>An ordeal creature left at 0 HP without dying for 10 s of game time gets the game's own suppression call once; the result goes to Logs/NailReport.txt. An active ordeal with no living creature, or an ordeal update that stops finishing, is noted there too.</desc>
+    </option>
+    <option key="PerfPack.WorkWatch" section="Protection" group="Protection" order="110">
+      <name>Stuck work watch</name>
+      <desc>An agent sent to work that neither works nor moves for 120 s of game time is noted in the log and Logs/NailReport.txt with the mods that patch the work start. Nothing is changed.</desc>
     </option>
   </options>
 </NailUI>

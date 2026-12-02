@@ -130,6 +130,11 @@ namespace LoadGuardH1
 		// Replaces HarmonySharedState.GetPatchInfo: null when the method has no state, else a PatchInfo nobody else holds.
 		public static bool GetPrefix(MethodBase method, ref PatchInfo __result)
 		{
+			// A mod patching a method it did not find: the original throws its own error, without this frame in the trace.
+			if (object.ReferenceEquals(method, null))
+			{
+				return true;
+			}
 			byte[] bytes;
 			if (!_state.TryGetValue(method, out bytes) || bytes == null)
 			{
